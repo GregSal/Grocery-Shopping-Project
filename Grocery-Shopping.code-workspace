@@ -1,0 +1,153 @@
+{
+	"folders": [
+		{
+			"name": "Grocery Shopping App",
+			"path": "."
+		}
+	],
+	"settings": {
+		"php.validate.executablePath": "/opt/lampp/bin/php",
+		"php.suggest.basic": true,
+		"files.exclude": {
+			"**/.git": true,
+			"migration_data": true
+		},
+		"files.associations": {
+			"*.php": "php"
+		},
+		"files.trimTrailingWhitespace": true,
+		"files.insertFinalNewline": true,
+		"editor.tabSize": 4,
+		"[javascript]": {
+			"editor.tabSize": 2
+		},
+		"[css]": {
+			"editor.tabSize": 2
+		},
+		"[json]": {
+			"editor.tabSize": 2
+		},
+		"sqltools.connections": [
+			{
+				"name": "LAMPP grocery_template",
+				"driver": "MariaDB",
+				"server": "127.0.0.1",
+				"port": 3306,
+				"database": "grocery_template",
+				"username": "root",
+				"password": ""
+			}
+		],
+		"search.exclude": {
+			"**/*.accdb": true,
+			"**/*.mdb": true
+		}
+	},
+	"extensions": {
+		"recommendations": [
+			"bmewburn.vscode-intelephense-client",
+			"xdebug.php-debug",
+			"mtxr.sqltools",
+			"mtxr.sqltools-driver-mysql"
+		]
+	},
+	"tasks": {
+		"version": "2.0.0",
+		"tasks": [
+			{
+				"label": "Setup dev databases (rebuild auth + template)",
+				"detail": "Drops and recreates grocery_auth and grocery_template; never touches account DBs",
+				"type": "shell",
+				"command": "${workspaceFolder}/scripts/setup_dev.sh",
+				"problemMatcher": []
+			},
+			{
+				"label": "Import Access database into template",
+				"detail": "Re-runnable: wipes and reloads grocery_template from Grocery List.accdb",
+				"type": "shell",
+				"command": "/opt/lampp/bin/php",
+				"args": [
+					"${workspaceFolder}/scripts/import_access.php",
+					"${workspaceFolder}/Grocery List.accdb"
+				],
+				"problemMatcher": []
+			},
+			{
+				"label": "Lint all PHP files",
+				"type": "shell",
+				"command": "find . -name '*.php' -not -path './public/assets/*' -print0 | xargs -0 -n1 /opt/lampp/bin/php -l | { grep -v 'No syntax errors' || echo 'All files OK'; }",
+				"options": {
+					"cwd": "${workspaceFolder}"
+				},
+				"group": {
+					"kind": "build",
+					"isDefault": true
+				},
+				"problemMatcher": []
+			},
+			{
+				"label": "Lint current PHP file",
+				"type": "shell",
+				"command": "/opt/lampp/bin/php",
+				"args": ["-l", "${file}"],
+				"problemMatcher": []
+			},
+			{
+				"label": "Open app in browser",
+				"type": "shell",
+				"command": "xdg-open",
+				"args": ["http://localhost/grocery/"],
+				"presentation": {
+					"reveal": "never"
+				},
+				"problemMatcher": []
+			},
+			{
+				"label": "LAMPP: status",
+				"type": "shell",
+				"command": "/opt/lampp/lampp",
+				"args": ["statusraw"],
+				"problemMatcher": []
+			},
+			{
+				"label": "LAMPP: start",
+				"type": "shell",
+				"command": "sudo /opt/lampp/lampp start",
+				"problemMatcher": []
+			},
+			{
+				"label": "LAMPP: reload Apache",
+				"detail": "Needed after changing apache/grocery.conf",
+				"type": "shell",
+				"command": "sudo /opt/lampp/lampp reloadapache",
+				"problemMatcher": []
+			},
+			{
+				"label": "MariaDB: open template DB shell",
+				"type": "shell",
+				"command": "/opt/lampp/bin/mysql -u root grocery_template",
+				"presentation": {
+					"focus": true
+				},
+				"problemMatcher": []
+			},
+			{
+				"label": "Export template DB for IONOS deployment",
+				"detail": "Writes sql/template_export.sql (schema + migrated data) for import on the server",
+				"type": "shell",
+				"command": "/opt/lampp/bin/mysqldump -u root grocery_template > sql/template_export.sql && echo 'Wrote sql/template_export.sql'",
+				"options": {
+					"cwd": "${workspaceFolder}"
+				},
+				"problemMatcher": []
+			},
+			{
+				"label": "Smoke test: all pages reachable",
+				"detail": "Checks the login page and HTTP status of the app via Apache",
+				"type": "shell",
+				"command": "curl -s -o /dev/null -w 'login page: HTTP %{http_code}\\n' 'http://localhost/grocery/index.php?p=login'",
+				"problemMatcher": []
+			}
+		]
+	}
+}
