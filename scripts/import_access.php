@@ -89,6 +89,13 @@ function boolval01(?string $v): int
     return in_array(strtolower((string)$v), ['1', 'true', 'yes', '-1'], true) ? 1 : 0;
 }
 
+/** Case-insensitive lookup key — MariaDB's *_ci unique keys treat
+ *  "Apple" and "apple" as the same name. */
+function norm(string $name): string
+{
+    return mb_strtolower(trim($name));
+}
+
 $cfg = config();
 $db = db_connect($cfg['template_db']);
 $file = $accessFile;
@@ -118,10 +125,10 @@ db_exec($db, "INSERT INTO settings (setting_key, setting_value) VALUES ('rotatio
 $catIdByName = [];
 foreach (mdb_rows($file, 'Food Categories') as $i => $row) {
     $name = val($row, 'Category');
-    if ($name === null || isset($catIdByName[$name])) { continue; }
+    if ($name === null || isset($catIdByName[norm($name)])) { continue; }
     db_exec($db, 'INSERT INTO categories (name, sort_order) VALUES (?, ?)',
         [$name, (int)(val($row, 'Sort Order') ?? $i)]);
-    $catIdByName[$name] = (int)$db->lastInsertId();
+    $catIdByName[norm($name)] = (int)$db->lastInsertId();
 }
 echo 'categories: ' . count($catIdByName) . "\n";
 
@@ -132,19 +139,19 @@ $mealTimeIdByName = [];
 foreach (mdb_rows($file, 'meal_time') as $row) {
     $name = val($row, 'Meal_time_name');
     if ($name === null) { continue; }
-    if (!isset($mealTimeIdByName[$name])) {
+    if (!isset($mealTimeIdByName[norm($name)])) {
         db_exec($db, 'INSERT INTO meal_times (name, sort_order, enabled) VALUES (?, ?, 1)',
             [$name, (int)(val($row, 'Meal_time_sort_order') ?? 0)]);
-        $mealTimeIdByName[$name] = (int)$db->lastInsertId();
+        $mealTimeIdByName[norm($name)] = (int)$db->lastInsertId();
     }
     if (($old = val($row, 'meal_time_ID')) !== null) {
-        $mealTimeIdByOld[(int)$old] = $mealTimeIdByName[$name];
+        $mealTimeIdByOld[(int)$old] = $mealTimeIdByName[norm($name)];
     }
 }
 if (!$mealTimeIdByName) {
     foreach ([['Breakfast', 1], ['Lunch', 2], ['Dinner', 3], ['Snack', 4]] as [$n, $o]) {
         db_exec($db, 'INSERT INTO meal_times (name, sort_order, enabled) VALUES (?, ?, 1)', [$n, $o]);
-        $mealTimeIdByName[$n] = (int)$db->lastInsertId();
+        $mealTimeIdByName[norm($n)] = (int)$db->lastInsertId();
     }
 }
 echo 'meal_times: ' . count($mealTimeIdByName) . "\n";
@@ -209,10 +216,10 @@ foreach ($storeDefs as $storeName => $def) {
     $storeIdByName[$storeName] = $storeId;
     foreach ($rows as $i => $row) {
         $aisle = val($row, $def['aisle']);
-        if ($aisle === null || isset($sectionIdByStoreAisle[$storeName][$aisle])) { continue; }
+        if ($aisle === null || isset($sectionIdByStoreAisle[$storeName][norm($aisle)])) { continue; }
         db_exec($db, 'INSERT INTO store_sections (store_id, name, sort_order) VALUES (?, ?, ?)',
             [$storeId, $aisle, (int)(val($row, $def['order']) ?? $i)]);
-        $sectionIdByStoreAisle[$storeName][$aisle] = (int)$db->lastInsertId();
+        $sectionIdByStoreAisle[$storeName][norm($aisle)] = (int)$db->lastInsertId();
     }
     echo "store $storeName: " . count($sectionIdByStoreAisle[$storeName] ?? []) . " sections\n";
 }
@@ -222,19 +229,19 @@ $itemIdByName = [];
 $placements = 0;
 foreach (mdb_rows($file, 'Food Item') as $row) {
     $name = val($row, 'Food Item');
-    if ($name === null || isset($itemIdByName[$name])) { continue; }
+    if ($name === null || isset($itemIdByName[norm($name)])) { continue; }
     [$qty, $unit] = parse_qty(val($row, 'Quantity'));
     db_exec($db,
         'INSERT INTO items (name, category_id, default_qty, default_unit, qty_text, active) VALUES (?, ?, ?, ?, ?, 1)',
         [
             $name,
-            $catIdByName[val($row, 'Category') ?? ''] ?? null,
+            $catIdByName[norm(val($row, 'Category') ?? '')] ?? null,
             $qty,
             $unit,
             $qty === null ? val($row, 'Quantity') : null,
         ]);
     $itemId = (int)$db->lastInsertId();
-    $itemIdByName[$name] = $itemId;
+    $itemIdByName[norm($name)] = $itemId;
 
     // Per-store aisle columns -> item_placements. Unknown aisles become
     // new sections appended to the end of that store's route.
@@ -242,16 +249,16 @@ foreach (mdb_rows($file, 'Food Item') as $row) {
         $aisle = val($row, $def['item_col']);
         if ($aisle === null || !isset($storeIdByName[$storeName])) { continue; }
         $storeId = $storeIdByName[$storeName];
-        if (!isset($sectionIdByStoreAisle[$storeName][$aisle])) {
+        if (!isset($sectionIdByStoreAisle[$storeName][norm($aisle)])) {
             $max = (int)db_val($db, 'SELECT COALESCE(MAX(sort_order), 0) FROM store_sections WHERE store_id = ?', [$storeId]);
             db_exec($db, 'INSERT INTO store_sections (store_id, name, sort_order) VALUES (?, ?, ?)',
                 [$storeId, $aisle, $max + 1]);
-            $sectionIdByStoreAisle[$storeName][$aisle] = (int)$db->lastInsertId();
+            $sectionIdByStoreAisle[$storeName][norm($aisle)] = (int)$db->lastInsertId();
         }
         db_exec($db,
             'INSERT INTO item_placements (store_id, item_id, section_id) VALUES (?, ?, ?)
              ON DUPLICATE KEY UPDATE section_id = VALUES(section_id)',
-            [$storeId, $itemId, $sectionIdByStoreAisle[$storeName][$aisle]]);
+            [$storeId, $itemId, $sectionIdByStoreAisle[$storeName][norm($aisle)]]);
         $placements++;
     }
 }
@@ -266,7 +273,7 @@ foreach (mdb_rows($file, 'Meals') as $row) {
     // Access allows duplicate meal names; disambiguate for the unique key.
     $unique = $name;
     $n = 2;
-    while (isset($recipeIdByOld['name:' . $unique])) {
+    while (isset($recipeIdByOld['name:' . norm($unique)])) {
         $unique = $name . ' (' . $n++ . ')';
     }
     $season = val($row, 'Season_ID');
@@ -282,7 +289,7 @@ foreach (mdb_rows($file, 'Meals') as $row) {
             boolval01(val($row, 'Active') ?? '1'),
         ]);
     $recipeIdByOld[(int)$old] = (int)$db->lastInsertId();
-    $recipeIdByOld['name:' . $unique] = true;
+    $recipeIdByOld['name:' . norm($unique)] = true;
 }
 $recipeIdByOld = array_filter($recipeIdByOld, 'is_int', ARRAY_FILTER_USE_KEY);
 echo 'recipes: ' . count($recipeIdByOld) . "\n";
@@ -312,15 +319,15 @@ foreach (mdb_rows($file, 'Ingredients') as $row) {
     if ($meal === null || $itemName === null) { continue; }
     $recipeId = $recipeIdByOld[(int)$meal] ?? null;
     if ($recipeId === null) { continue; }
-    if (!isset($itemIdByName[$itemName])) {
+    if (!isset($itemIdByName[norm($itemName)])) {
         db_exec($db, 'INSERT INTO items (name, active) VALUES (?, 1)', [$itemName]);
-        $itemIdByName[$itemName] = (int)$db->lastInsertId();
+        $itemIdByName[norm($itemName)] = (int)$db->lastInsertId();
         $createdItems++;
     }
     [$qty, $unit] = parse_qty(val($row, 'Quantity'));
     db_exec($db,
         'INSERT INTO recipe_items (recipe_id, item_id, qty, unit, qty_text) VALUES (?, ?, ?, ?, ?)',
-        [$recipeId, $itemIdByName[$itemName], $qty, $unit, $qty === null ? val($row, 'Quantity') : null]);
+        [$recipeId, $itemIdByName[norm($itemName)], $qty, $unit, $qty === null ? val($row, 'Quantity') : null]);
     $ingredients++;
 }
 echo "recipe_items: $ingredients (items created from ingredients: $createdItems)\n";
@@ -373,7 +380,7 @@ foreach (mdb_rows($file, 'Lunch_leftovers') as $row) {
     $meal = val($row, 'Leftover_meal');
     if ($week === null || $day === null) { continue; }
     $dow = $isoByAccessDay[(int)$day] ?? null;
-    $mealTimeId = $mtName !== null ? ($mealTimeIdByName[$mtName] ?? null) : ($mealTimeIdByName['Lunch'] ?? null);
+    $mealTimeId = $mtName !== null ? ($mealTimeIdByName[norm($mtName)] ?? null) : ($mealTimeIdByName['lunch'] ?? null);
     $weekNo = (int)$week;
     if ($dow === null || $mealTimeId === null || $weekNo < 1 || $weekNo > 4) { continue; }
     db_exec($db,
