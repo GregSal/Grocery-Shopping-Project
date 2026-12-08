@@ -54,6 +54,14 @@ databases but never touches `grocery_acct_*` account databases.
 Local overrides (credentials, paths) go into `config.local.php` in the project
 root — copy `config.local.php.example`. The file is gitignored.
 
+The VS Code **Open app in browser** task signs into the local `dev` account
+using Chromium and a separate development profile. It requires Node.js and
+Chromium on `PATH`. The generated credentials and browser profile are stored
+outside the repository in `~/.config/grocery-shopping-dev/`, accessible only
+to your OS user. Close the development browser before running the task again.
+The task runs until that browser closes. Rebuilding the auth database removes
+the account login even though its account database and credentials remain.
+
 ## Access migration
 
 `scripts/import_access.php` extracts the legacy Access database with mdbtools

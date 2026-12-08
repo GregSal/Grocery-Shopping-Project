@@ -94,9 +94,10 @@
 			},
 			{
 				"label": "Open app in browser",
-				"type": "shell",
-				"command": "xdg-open",
-				"args": ["http://localhost/grocery/"],
+				"detail": "Open Chromium and sign in to the local development account",
+				"type": "process",
+				"command": "node",
+				"args": ["${workspaceFolder}/scripts/open_dev_browser.js"],
 				"presentation": {
 					"reveal": "never"
 				},
