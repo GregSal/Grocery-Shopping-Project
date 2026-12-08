@@ -1,0 +1,161 @@
+<?php
+declare(strict_types=1);
+
+$db = account_db();
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    csrf_verify();
+    $action = $_POST['action'] ?? '';
+    try {
+        if ($action === 'add') {
+            [$qty, $unit] = parse_qty($_POST['qty'] ?? '');
+            db_exec($db,
+                'INSERT INTO items (name, category_id, default_qty, default_unit, qty_text, active)
+                 VALUES (?, ?, ?, ?, ?, 1)',
+                [
+                    trim($_POST['name'] ?? ''),
+                    ($_POST['category_id'] ?? '') !== '' ? (int)$_POST['category_id'] : null,
+                    $qty,
+                    $unit,
+                    $qty === null ? (trim($_POST['qty'] ?? '') ?: null) : null,
+                ]);
+            flash('ok', 'Item added.');
+        } elseif ($action === 'update') {
+            [$qty, $unit] = parse_qty($_POST['qty'] ?? '');
+            db_exec($db,
+                'UPDATE items SET name = ?, category_id = ?, default_qty = ?, default_unit = ?, qty_text = ?, active = ?
+                 WHERE id = ?',
+                [
+                    trim($_POST['name'] ?? ''),
+                    ($_POST['category_id'] ?? '') !== '' ? (int)$_POST['category_id'] : null,
+                    $qty,
+                    $unit,
+                    $qty === null ? (trim($_POST['qty'] ?? '') ?: null) : null,
+                    isset($_POST['active']) ? 1 : 0,
+                    (int)$_POST['id'],
+                ]);
+            flash('ok', 'Item updated.');
+        } elseif ($action === 'delete') {
+            db_exec($db, 'DELETE FROM items WHERE id = ?', [(int)$_POST['id']]);
+            flash('ok', 'Item deleted.');
+        }
+    } catch (PDOException $ex) {
+        flash('error', str_contains($ex->getMessage(), 'Duplicate')
+            ? 'An item with that name already exists.'
+            : 'Database error: ' . $ex->getMessage());
+    }
+    redirect('items', array_filter(['cat' => $_GET['cat'] ?? null, 'q' => $_GET['q'] ?? null]));
+}
+
+$categories = db_all($db, 'SELECT * FROM categories ORDER BY sort_order, name');
+$filterCat  = ($_GET['cat'] ?? '') !== '' ? (int)$_GET['cat'] : null;
+$search     = trim($_GET['q'] ?? '');
+$editId     = ($_GET['edit'] ?? '') !== '' ? (int)$_GET['edit'] : null;
+
+$sql = 'SELECT i.*, c.name AS category_name
+        FROM items i LEFT JOIN categories c ON c.id = i.category_id WHERE 1=1';
+$params = [];
+if ($filterCat !== null) { $sql .= ' AND i.category_id = ?'; $params[] = $filterCat; }
+if ($search !== '')      { $sql .= ' AND i.name LIKE ?';     $params[] = '%' . $search . '%'; }
+$sql .= ' ORDER BY c.sort_order IS NULL, c.sort_order, c.name, i.name';
+$items = db_all($db, $sql, $params);
+
+page_header('Grocery items', 'items');
+?>
+<div class="card">
+  <form method="get" class="form-row" data-autosubmit>
+    <input type="hidden" name="p" value="items">
+    <div>
+      <label for="cat">Category</label>
+      <select name="cat" id="cat">
+        <option value="">All</option>
+        <?php foreach ($categories as $c): ?>
+          <option value="<?= $c['id'] ?>" <?= $filterCat === (int)$c['id'] ? 'selected' : '' ?>><?= e($c['name']) ?></option>
+        <?php endforeach; ?>
+      </select>
+    </div>
+    <div>
+      <label for="q">Search</label>
+      <input type="text" name="q" id="q" value="<?= e($search) ?>">
+    </div>
+    <div><button type="submit" class="btn-quiet">Filter</button></div>
+  </form>
+  <p class="small"><a href="<?= e(url('categories')) ?>">Manage categories →</a></p>
+</div>
+
+<div class="card">
+  <h2>Add item</h2>
+  <form method="post" class="form-row">
+    <?= csrf_field() ?>
+    <input type="hidden" name="action" value="add">
+    <div>
+      <label>Name</label>
+      <input type="text" name="name" required>
+    </div>
+    <div>
+      <label>Category</label>
+      <select name="category_id">
+        <option value="">—</option>
+        <?php foreach ($categories as $c): ?>
+          <option value="<?= $c['id'] ?>"><?= e($c['name']) ?></option>
+        <?php endforeach; ?>
+      </select>
+    </div>
+    <div>
+      <label>Default qty <span class="muted small">(e.g. "2 L")</span></label>
+      <input type="text" name="qty">
+    </div>
+    <div><button type="submit">Add</button></div>
+  </form>
+</div>
+
+<table class="grid">
+  <tr><th>Item</th><th>Category</th><th>Default qty</th><th>Active</th><th></th></tr>
+  <?php foreach ($items as $i): ?>
+    <?php if ($editId === (int)$i['id']): ?>
+      <tr>
+        <form method="post">
+        <td>
+          <?= csrf_field() ?>
+          <input type="hidden" name="action" value="update">
+          <input type="hidden" name="id" value="<?= $i['id'] ?>">
+          <input type="text" name="name" value="<?= e($i['name']) ?>" required>
+        </td>
+        <td>
+          <select name="category_id">
+            <option value="">—</option>
+            <?php foreach ($categories as $c): ?>
+              <option value="<?= $c['id'] ?>" <?= (int)$i['category_id'] === (int)$c['id'] ? 'selected' : '' ?>><?= e($c['name']) ?></option>
+            <?php endforeach; ?>
+          </select>
+        </td>
+        <td><input type="text" name="qty" value="<?= e(format_qty($i['default_qty'] !== null ? (float)$i['default_qty'] : null, $i['default_unit'], $i['qty_text'])) ?>" style="max-width: 8rem;"></td>
+        <td><input type="checkbox" name="active" <?= $i['active'] ? 'checked' : '' ?>></td>
+        <td class="actions">
+          <button type="submit" class="btn-small">Save</button>
+          <a class="btn btn-small btn-quiet" href="<?= e(url('items')) ?>">Cancel</a>
+        </td>
+        </form>
+      </tr>
+    <?php else: ?>
+      <tr>
+        <td><?= e($i['name']) ?></td>
+        <td><?= e($i['category_name'] ?? '—') ?></td>
+        <td><?= e(format_qty($i['default_qty'] !== null ? (float)$i['default_qty'] : null, $i['default_unit'], $i['qty_text'])) ?></td>
+        <td><?= $i['active'] ? 'yes' : '<span class="muted">no</span>' ?></td>
+        <td class="actions">
+          <a class="btn btn-small btn-quiet" href="<?= e(url('items', ['edit' => $i['id']])) ?>">Edit</a>
+          <form method="post" class="inline-form">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="delete">
+            <input type="hidden" name="id" value="<?= $i['id'] ?>">
+            <button type="submit" class="btn-small btn-danger" data-confirm="Delete item '<?= e($i['name']) ?>'? Recipe lines using it will also be removed.">Delete</button>
+          </form>
+        </td>
+      </tr>
+    <?php endif; ?>
+  <?php endforeach; ?>
+  <?php if (!$items): ?><tr><td colspan="5" class="muted">No items yet.</td></tr><?php endif; ?>
+</table>
+<?php
+page_footer();

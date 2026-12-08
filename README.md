@@ -1,0 +1,121 @@
+# Grocery Shopping App
+
+A PHP + MariaDB web app for household grocery management:
+
+1. **Menu planning** — a 4-week rotating meal calendar (breakfast / lunch /
+   dinner / snacks, each can be turned off; individual meals can be skipped;
+   dinners can supply later "leftover" lunches).
+2. **Shopping list builder** — the menu *suggests* groceries for a date range;
+   you accept ("need it") or dismiss ("have it at home") each suggestion and
+   add anything else manually. Nothing lands on the list automatically.
+3. **Sorted shopping view** — the list ordered by your route through a chosen
+   store (sections/aisles in walking order), phone-friendly with tap-to-check.
+
+Plain PHP (no framework, no Composer) + PDO/MariaDB + vanilla JS, so
+deployment is a file upload and a database import.
+
+## Accounts and databases
+
+| Database | Purpose |
+|---|---|
+| `grocery_auth` | central `accounts` table (one shared login per household) |
+| `grocery_template` | reference data; the starting point for every new account |
+| `grocery_acct_<name>` | one database per account, cloned from the template at signup |
+
+Several people share one account. Each account's data is fully independent,
+including its customizable meal tags, categories, stores and routes.
+
+## Local development (LAMPP)
+
+Requirements: [XAMPP/LAMPP for Linux](https://www.apachefriends.org/) at
+`/opt/lampp`, and `mdbtools` for the Access migration
+(`sudo apt install mdbtools`).
+
+```bash
+# 1. Create grocery_auth + grocery_template and load schemas/seed
+scripts/setup_dev.sh            # add the MySQL root password as $1 if set
+
+# 2. Serve the app at http://localhost/grocery/
+sudo cp apache/grocery.conf /opt/lampp/etc/extra/grocery.conf
+echo 'Include etc/extra/grocery.conf' | sudo tee -a /opt/lampp/etc/httpd.conf
+sudo /opt/lampp/lampp reloadapache
+# Apache's daemon user must be able to traverse into the project:
+setfacl -m u:daemon:x /home/<you>
+
+# 3. (Optional) import the old Access database into the template
+/opt/lampp/bin/php scripts/import_access.php /path/to/GroceryList.accdb
+
+# 4. Open http://localhost/grocery/ and create an account
+```
+
+`scripts/setup_dev.sh` is safe to re-run: it rebuilds the auth + template
+databases but never touches `grocery_acct_*` account databases.
+
+Local overrides (credentials, paths) go into `config.local.php` in the project
+root — copy `config.local.php.example`. The file is gitignored.
+
+## Access migration
+
+`scripts/import_access.php` extracts the legacy Access database with mdbtools
+and maps it into the new schema (categories, items, per-store aisles →
+normalized stores/sections/placements, meals → recipes with seasons, cooks,
+meal types, leftover flags, the 4-week menu rotation, and leftover-lunch
+slots). It wipes and reloads `grocery_template` on each run, so iterate until
+the result looks right, then create a fresh account to review it in the app.
+Existing account databases are never modified.
+
+## Project layout
+
+```
+public/            Apache docroot (index.php front controller + assets)
+src/               config, db, auth, provisioning, menu logic, page modules
+sql/               auth schema, template schema, minimal seed
+scripts/           setup_dev.sh, import_access.php
+apache/            local Apache alias snippet
+```
+
+## Deploying to IONOS
+
+1. **Databases** — in the IONOS control panel create (at least) two MariaDB
+   databases: one for `auth`, one for `template`. Note each database's name,
+   host, user and password.
+2. **Load schemas** — import via phpMyAdmin (or mysql CLI if available):
+   - auth DB ← `sql/auth_schema.sql`
+   - template DB ← `sql/template_schema.sql` + `sql/template_seed.sql`
+   - To ship your migrated data, export the local `grocery_template` with
+     mysqldump and import that instead of schema+seed.
+3. **Upload files** — upload the project (everything except `config.local.php`,
+   Access files and `migration_data/`) via SFTP. Point the domain/subdomain's
+   docroot at the `public/` folder (IONOS lets you choose the target
+   directory for a domain).
+4. **Configure** — create `config.local.php` in the project root on the server:
+
+   ```php
+   <?php
+   return [
+       'db_host'        => 'db5001234567.hosting-data.io',
+       'db_user'        => 'dbu1234567',
+       'db_pass'        => '...',
+       'auth_db'        => 'dbs1234567',   // the auth database's name
+       'template_db'    => 'dbs1234568',   // the template database's name
+       'provision_mode' => 'attach',
+       'base_url'       => '',             // '' when public/ is the docroot
+   ];
+   ```
+
+5. **Creating accounts on IONOS** (`provision_mode = 'attach'`): shared
+   hosting doesn't allow `CREATE DATABASE` from SQL, so first create an empty
+   database in the control panel, then use the signup form and enter that
+   database's name/host/user/password. The app copies the template into it.
+
+### Notes
+
+- PHP: written for PHP 8.1+ (IONOS offers current 8.x versions).
+- The number of accounts is limited by how many MariaDB databases the IONOS
+  plan includes.
+- **Schema changes** must be applied to the template **and** every account
+  database. Keep ALTER statements in numbered files (e.g.
+  `sql/migrations/001_add_brands.sql`) and run them against each database.
+  (Planned future extensions — brands with required/preferred/cheapest
+  levels, price tracking per item/store, unit conversions, richer route
+  planning — attach to the existing keys; see the schema comments.)

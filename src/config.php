@@ -1,0 +1,51 @@
+<?php
+/**
+ * Configuration loader.
+ *
+ * Defaults below are for local LAMPP development. Create a `config.local.php`
+ * in the project root (gitignored) returning an array to override any key —
+ * on IONOS that file carries the production DB credentials.
+ */
+
+declare(strict_types=1);
+
+date_default_timezone_set('America/Toronto');
+
+function config(): array
+{
+    static $config = null;
+    if ($config !== null) {
+        return $config;
+    }
+
+    $defaults = [
+        // Connection used for the auth DB, the template DB and (by default)
+        // all account DBs.
+        'db_host' => '127.0.0.1',
+        'db_port' => 3306,
+        'db_user' => 'root',
+        'db_pass' => '',
+
+        'auth_db'     => 'grocery_auth',
+        'template_db' => 'grocery_template',
+
+        // Prefix used when naming new per-account databases (auto mode).
+        'account_db_prefix' => 'grocery_acct_',
+
+        // 'auto'   => provisioning may CREATE DATABASE itself (local LAMPP).
+        // 'attach' => databases are pre-created (IONOS control panel); signup
+        //             asks for the name of an existing empty database.
+        'provision_mode' => 'auto',
+
+        // Base URL path where public/ is served (Apache Alias locally).
+        'base_url' => '/grocery',
+
+        'session_name' => 'grocerysid',
+    ];
+
+    $localFile = dirname(__DIR__) . '/config.local.php';
+    $local = is_file($localFile) ? require $localFile : [];
+
+    $config = array_merge($defaults, is_array($local) ? $local : []);
+    return $config;
+}

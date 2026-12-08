@@ -1,0 +1,20 @@
+<?php
+/**
+ * Example local override file.
+ * Copy to config.local.php (project root) and adjust. config.local.php is
+ * gitignored and must never be committed.
+ */
+return [
+    // Local LAMPP example:
+    // 'db_user' => 'root',
+    // 'db_pass' => '',
+
+    // IONOS example:
+    // 'db_host'        => 'db5001234567.hosting-data.io',
+    // 'db_user'        => 'dbu1234567',
+    // 'db_pass'        => '...',
+    // 'auth_db'        => 'dbs1234567',
+    // 'template_db'    => 'dbs1234568',
+    // 'provision_mode' => 'attach',
+    // 'base_url'       => '',
+];

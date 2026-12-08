@@ -1,0 +1,181 @@
+/* Grocery app — single stylesheet, mobile-first. */
+
+:root {
+  --green: #2e7d32;
+  --green-dark: #1b5e20;
+  --bg: #f6f7f4;
+  --card: #ffffff;
+  --border: #d9ddd4;
+  --text: #22301f;
+  --muted: #6b7a63;
+  --danger: #b3261e;
+  --amber: #946200;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* ---------- Top bar ---------- */
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  background: var(--green);
+  color: #fff;
+  padding: 0.5rem 1rem;
+}
+.topbar .brand {
+  color: #fff;
+  font-weight: 700;
+  text-decoration: none;
+  font-size: 1.1rem;
+}
+.mainnav { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.mainnav a {
+  color: #e6f2e6;
+  text-decoration: none;
+  padding: 0.5rem 0.75rem;
+  border-radius: 6px;
+  font-weight: 600;
+}
+.mainnav a:hover { background: var(--green-dark); }
+.mainnav a.active { background: var(--green-dark); color: #fff; }
+.account { margin-left: auto; font-size: 0.9rem; display: flex; gap: 0.75rem; align-items: center; }
+.account a { color: #cfe8cf; }
+
+/* ---------- Layout ---------- */
+.content { max-width: 60rem; margin: 0 auto; padding: 1rem; }
+h1 { font-size: 1.4rem; margin: 0.5rem 0 1rem; }
+h2 { font-size: 1.1rem; margin: 1.25rem 0 0.5rem; }
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 1rem;
+  margin-bottom: 1rem;
+}
+
+.flash { padding: 0.6rem 0.9rem; border-radius: 8px; margin-bottom: 0.75rem; }
+.flash-ok { background: #e2f0e2; border: 1px solid #b4d6b4; }
+.flash-error { background: #f8e1e0; border: 1px solid #e3b2af; }
+
+.muted { color: var(--muted); }
+.small { font-size: 0.85rem; }
+
+/* ---------- Forms ---------- */
+label { display: block; font-weight: 600; margin: 0.6rem 0 0.2rem; }
+input[type=text], input[type=password], input[type=date], input[type=number], select, textarea {
+  width: 100%;
+  max-width: 24rem;
+  padding: 0.55rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 1rem;
+  background: #fff;
+}
+textarea { max-width: 36rem; min-height: 5rem; }
+.inline-form { display: inline; }
+.form-row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: end; }
+.form-row > div { flex: 0 1 auto; }
+
+button, .btn {
+  display: inline-block;
+  background: var(--green);
+  border: none;
+  color: #fff;
+  font-size: 1rem;
+  font-weight: 600;
+  padding: 0.55rem 1rem;
+  border-radius: 8px;
+  cursor: pointer;
+  text-decoration: none;
+}
+button:hover, .btn:hover { background: var(--green-dark); }
+.btn-small { font-size: 0.85rem; padding: 0.3rem 0.6rem; }
+.btn-quiet { background: #e8ebe4; color: var(--text); }
+.btn-quiet:hover { background: #d9ddd4; }
+.btn-danger { background: var(--danger); }
+.btn-danger:hover { background: #8e1e18; }
+
+/* ---------- Tables ---------- */
+table.grid { width: 100%; border-collapse: collapse; background: var(--card); }
+table.grid th, table.grid td {
+  border: 1px solid var(--border);
+  padding: 0.45rem 0.6rem;
+  text-align: left;
+  vertical-align: top;
+}
+table.grid th { background: #ecefe8; }
+
+/* ---------- Menu planner ---------- */
+.week-tabs { display: flex; gap: 0.25rem; margin-bottom: 0.75rem; flex-wrap: wrap; }
+.week-tabs a {
+  padding: 0.45rem 0.9rem;
+  border-radius: 8px 8px 0 0;
+  background: #e8ebe4;
+  text-decoration: none;
+  color: var(--text);
+  font-weight: 600;
+}
+.week-tabs a.active { background: var(--green); color: #fff; }
+.menu-grid { overflow-x: auto; }
+.menu-grid table { min-width: 40rem; }
+.menu-grid select { max-width: 11rem; font-size: 0.85rem; }
+.menu-cell-skip { opacity: 0.45; text-decoration: line-through; }
+
+/* ---------- Suggestions / list builder ---------- */
+.suggestion { display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0; border-bottom: 1px solid var(--border); }
+.suggestion:last-child { border-bottom: none; }
+.suggestion .what { flex: 1; }
+.suggestion .from { color: var(--muted); font-size: 0.8rem; }
+
+/* ---------- Shopping (in-store) view ---------- */
+.shop-section { margin-bottom: 1rem; }
+.shop-section h2 {
+  background: var(--green);
+  color: #fff;
+  padding: 0.4rem 0.75rem;
+  border-radius: 8px;
+  margin-bottom: 0.25rem;
+}
+.shop-item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.8rem 0.9rem;
+  margin-bottom: 0.4rem;
+  font-size: 1.05rem;
+}
+.shop-item input[type=checkbox] { width: 1.5rem; height: 1.5rem; flex: none; }
+.shop-item.in-cart { opacity: 0.5; }
+.shop-item.in-cart .name { text-decoration: line-through; }
+.shop-item .qty { margin-left: auto; color: var(--muted); white-space: nowrap; }
+
+/* ---------- Utility ---------- */
+.actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.tag-chip {
+  display: inline-block;
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  background: #e2f0e2;
+  border: 1px solid #b4d6b4;
+  font-size: 0.8rem;
+  margin: 0 0.2rem 0.2rem 0;
+}
+
+@media (max-width: 640px) {
+  .content { padding: 0.6rem; }
+  .account-name { display: none; }
+  input[type=text], input[type=password], select { max-width: 100%; }
+}

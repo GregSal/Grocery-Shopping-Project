@@ -1,0 +1,14 @@
+# Local configuration (contains DB credentials)
+config.local.php
+
+# Access database files (private data)
+*.accdb
+*.mdb
+
+# Extracted migration data
+/migration_data/
+
+# Editor/OS noise
+.vscode/
+*~
+.DS_Store
