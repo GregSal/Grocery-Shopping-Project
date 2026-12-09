@@ -93,6 +93,17 @@
 				"problemMatcher": []
 			},
 			{
+				"label": "Open app in internal browser",
+				"detail": "Open VS Code's integrated browser and sign in using the local Grocery Development Browser extension",
+				"type": "process",
+				"command": "echo",
+				"args": ["${command:groceryDev.openInternalBrowser}"],
+				"presentation": {
+					"reveal": "silent"
+				},
+				"problemMatcher": []
+			},
+			{
 				"label": "Open app in browser",
 				"detail": "Open Chromium and sign in to the local development account",
 				"type": "process",

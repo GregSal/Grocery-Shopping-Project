@@ -51,5 +51,7 @@
   practical, including CSRF and account isolation for related changes.
 - Local setup, VS Code tasks, and deployment details are in [README.md](../README.md)
   and [Grocery-Shopping.code-workspace](../Grocery-Shopping.code-workspace).
-  The **Open app in browser** task signs into the local development account
-  using a separate Chromium profile; do not print its stored password.
+  The **Open app in browser** task uses a separate Chromium profile.
+  **Open app in internal browser** uses the local extension in
+  `scripts/vscode-dev-browser/`. Both sign in to the development account;
+  do not print its stored password or enable credential-bearing debugger traces.

@@ -62,6 +62,43 @@ to your OS user. Close the development browser before running the task again.
 The task runs until that browser closes. Rebuilding the auth database removes
 the account login even though its account database and credentials remain.
 
+### Internal VS Code browser
+
+The local extension in `scripts/vscode-dev-browser/` adds the command
+**Grocery: Open App in Internal Browser** and powers the workspace task
+**Open app in internal browser**. It requires VS Code 1.149 or later.
+It reads the same owner-only credentials file, launches the integrated
+browser, and submits the regular login form with its CSRF token. No app
+authentication bypass or credentials in URLs are used. The existing Chromium
+task remains available.
+
+To package and install the extension (and repeat after changing its code):
+
+```bash
+cd scripts/vscode-dev-browser
+npx --package @vscode/vsce vsce package --allow-missing-repository --skip-license --out /tmp/grocery-dev-browser.vsix
+code --install-extension /tmp/grocery-dev-browser.vsix --force
+```
+
+Reload VS Code if the command is not yet available. Open this project's trusted
+workspace, then run the internal-browser task or command. Closing the browser
+before sign-in finishes cancels the flow with an error; run it again to retry.
+Launch errors and progress appear in the **Grocery Development Browser** output
+channel, without credentials.
+Do not enable JavaScript debugger tracing while automatically signing in,
+since debug protocol traces can include form values.
+
+The extension's `test.js` integration test exercises both the command and
+workspace task against the running local app. Use a separate VS Code test
+profile so it does not disturb the current editor:
+
+```bash
+code --user-data-dir=/tmp/grocery-vscode-test --disable-extensions \
+  --extensionDevelopmentPath="$PWD/scripts/vscode-dev-browser" \
+  --extensionTestsPath="$PWD/scripts/vscode-dev-browser/test.js" \
+  "$PWD/Grocery-Shopping.code-workspace" --wait
+```
+
 ## Access migration
 
 `scripts/import_access.php` extracts the legacy Access database with mdbtools

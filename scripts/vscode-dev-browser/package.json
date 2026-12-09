@@ -1,0 +1,28 @@
+{
+  "name": "grocery-dev-browser",
+  "displayName": "Grocery Development Browser",
+  "description": "Open the local Grocery app in VS Code's integrated browser and sign in to the development account.",
+  "version": "0.1.1",
+  "publisher": "grocery-local",
+  "private": true,
+  "engines": {
+    "vscode": "^1.149.0"
+  },
+  "categories": ["Other"],
+  "main": "./extension.js",
+  "files": ["extension.js"],
+  "extensionKind": ["ui"],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "groceryDev.openInternalBrowser",
+        "title": "Grocery: Open App in Internal Browser"
+      }
+    ]
+  }
+}
