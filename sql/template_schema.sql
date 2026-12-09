@@ -89,6 +89,7 @@ CREATE TABLE items (
     default_unit VARCHAR(30)   NULL,
     qty_text     VARCHAR(80)   NULL,     -- raw quantity text when unparseable
     active       TINYINT(1)    NOT NULL DEFAULT 1,
+    stocked      TINYINT(1)    NOT NULL DEFAULT 0,  -- keep-in-stock staple: suggested on every list
     PRIMARY KEY (id),
     UNIQUE KEY uq_items_name (name),
     KEY ix_items_category (category_id),
@@ -254,7 +255,7 @@ CREATE TABLE shopping_lists (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- One line on a shopping list.
---   source: menu|manual  — where the line came from
+--   source: menu|manual|stocked  — where the line came from
 --   state:  suggested|needed|skipped|in_cart
 --           suggestions become needed (accept) or skipped (have at home)
 CREATE TABLE shopping_list_items (
@@ -265,6 +266,7 @@ CREATE TABLE shopping_list_items (
     qty       DECIMAL(10,3) NULL,
     unit      VARCHAR(30)   NULL,
     qty_text  VARCHAR(80)   NULL,
+    details   VARCHAR(255)  NULL,          -- list-specific amount, brand or other details
     source    VARCHAR(10)   NOT NULL DEFAULT 'manual',
     state     VARCHAR(10)   NOT NULL DEFAULT 'needed',
     recipe_id INT UNSIGNED  NULL,          -- provenance for menu suggestions

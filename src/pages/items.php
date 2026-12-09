@@ -10,20 +10,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($action === 'add') {
             [$qty, $unit] = parse_qty($_POST['qty'] ?? '');
             db_exec($db,
-                'INSERT INTO items (name, category_id, default_qty, default_unit, qty_text, active)
-                 VALUES (?, ?, ?, ?, ?, 1)',
+                'INSERT INTO items (name, category_id, default_qty, default_unit, qty_text, active, stocked)
+                 VALUES (?, ?, ?, ?, ?, 1, ?)',
                 [
                     trim($_POST['name'] ?? ''),
                     ($_POST['category_id'] ?? '') !== '' ? (int)$_POST['category_id'] : null,
                     $qty,
                     $unit,
                     $qty === null ? (trim($_POST['qty'] ?? '') ?: null) : null,
+                    isset($_POST['stocked']) ? 1 : 0,
                 ]);
             flash('ok', 'Item added.');
         } elseif ($action === 'update') {
             [$qty, $unit] = parse_qty($_POST['qty'] ?? '');
             db_exec($db,
-                'UPDATE items SET name = ?, category_id = ?, default_qty = ?, default_unit = ?, qty_text = ?, active = ?
+                'UPDATE items SET name = ?, category_id = ?, default_qty = ?, default_unit = ?, qty_text = ?, active = ?, stocked = ?
                  WHERE id = ?',
                 [
                     trim($_POST['name'] ?? ''),
@@ -32,6 +33,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $unit,
                     $qty === null ? (trim($_POST['qty'] ?? '') ?: null) : null,
                     isset($_POST['active']) ? 1 : 0,
+                    isset($_POST['stocked']) ? 1 : 0,
                     (int)$_POST['id'],
                 ]);
             flash('ok', 'Item updated.');
@@ -105,12 +107,15 @@ page_header('Grocery items', 'items');
       <label>Default qty <span class="muted small">(e.g. "2 L")</span></label>
       <input type="text" name="qty">
     </div>
+    <div>
+      <label style="font-weight: normal;"><input type="checkbox" name="stocked"> keep stocked <span class="muted small">(suggest on every list)</span></label>
+    </div>
     <div><button type="submit">Add</button></div>
   </form>
 </div>
 
 <table class="grid">
-  <tr><th>Item</th><th>Category</th><th>Default qty</th><th>Active</th><th></th></tr>
+  <tr><th>Item</th><th>Category</th><th>Default qty</th><th>Stocked</th><th>Active</th><th></th></tr>
   <?php foreach ($items as $i): ?>
     <?php if ($editId === (int)$i['id']): ?>
       <tr>
@@ -130,6 +135,7 @@ page_header('Grocery items', 'items');
           </select>
         </td>
         <td><input type="text" name="qty" value="<?= e(format_qty($i['default_qty'] !== null ? (float)$i['default_qty'] : null, $i['default_unit'], $i['qty_text'])) ?>" style="max-width: 8rem;"></td>
+        <td><input type="checkbox" name="stocked" <?= $i['stocked'] ? 'checked' : '' ?>></td>
         <td><input type="checkbox" name="active" <?= $i['active'] ? 'checked' : '' ?>></td>
         <td class="actions">
           <button type="submit" class="btn-small">Save</button>
@@ -142,6 +148,7 @@ page_header('Grocery items', 'items');
         <td><?= e($i['name']) ?></td>
         <td><?= e($i['category_name'] ?? '—') ?></td>
         <td><?= e(format_qty($i['default_qty'] !== null ? (float)$i['default_qty'] : null, $i['default_unit'], $i['qty_text'])) ?></td>
+        <td><?= $i['stocked'] ? 'yes' : '<span class="muted">—</span>' ?></td>
         <td><?= $i['active'] ? 'yes' : '<span class="muted">no</span>' ?></td>
         <td class="actions">
           <a class="btn btn-small btn-quiet" href="<?= e(url('items', ['edit' => $i['id']])) ?>">Edit</a>
@@ -155,7 +162,7 @@ page_header('Grocery items', 'items');
       </tr>
     <?php endif; ?>
   <?php endforeach; ?>
-  <?php if (!$items): ?><tr><td colspan="5" class="muted">No items yet.</td></tr><?php endif; ?>
+  <?php if (!$items): ?><tr><td colspan="6" class="muted">No items yet.</td></tr><?php endif; ?>
 </table>
 <?php
 page_footer();

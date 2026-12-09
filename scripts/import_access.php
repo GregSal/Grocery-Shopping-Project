@@ -26,7 +26,7 @@ declare(strict_types=1);
  *   Ingredients                      -> recipe_items
  *   Menu                             -> menu_slots (day mapped via day_list)
  *   Lunch_leftovers                  -> menu_leftovers
- * Dropped: Show/Get flags, Meal_favorite_* columns, Switchboard, queries.
+ * Dropped: Get flag, Meal_favorite_* columns, Switchboard, queries.
  */
 
 require __DIR__ . '/../src/config.php';
@@ -232,13 +232,14 @@ foreach (mdb_rows($file, 'Food Item') as $row) {
     if ($name === null || isset($itemIdByName[norm($name)])) { continue; }
     [$qty, $unit] = parse_qty(val($row, 'Quantity'));
     db_exec($db,
-        'INSERT INTO items (name, category_id, default_qty, default_unit, qty_text, active) VALUES (?, ?, ?, ?, ?, 1)',
+        'INSERT INTO items (name, category_id, default_qty, default_unit, qty_text, active, stocked) VALUES (?, ?, ?, ?, ?, 1, ?)',
         [
             $name,
             $catIdByName[norm(val($row, 'Category') ?? '')] ?? null,
             $qty,
             $unit,
             $qty === null ? val($row, 'Quantity') : null,
+            boolval01(val($row, 'Show')),    // keep-in-stock staple flag
         ]);
     $itemId = (int)$db->lastInsertId();
     $itemIdByName[norm($name)] = $itemId;

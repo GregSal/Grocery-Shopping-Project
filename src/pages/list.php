@@ -4,6 +4,12 @@ declare(strict_types=1);
 require __DIR__ . '/../menu_lib.php';
 
 $db = account_db();
+$showAll = ($_GET['show_all'] ?? '') === '1';
+$listParams = array_filter([
+    'start' => $_GET['start'] ?? null,
+    'days' => $_GET['days'] ?? null,
+    'show_all' => $showAll ? '1' : null,
+]);
 
 /** The newest list that isn't done, or null. */
 function open_list(PDO $db): ?array
@@ -28,23 +34,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($list !== null) {
         $listId = (int)$list['id'];
         if ($action === 'accept' || $action === 'dismiss') {
-            // A menu suggestion becomes a list line: needed or skipped.
             $itemId = (int)$_POST['item_id'];
             [$qty, $unit] = parse_qty($_POST['qty'] ?? '');
             $recipeId = ($_POST['recipe_id'] ?? '') !== '' ? (int)$_POST['recipe_id'] : null;
-            $exists = db_val($db,
-                'SELECT id FROM shopping_list_items WHERE list_id = ? AND item_id = ?', [$listId, $itemId]);
-            if ($exists === null) {
+            $source = in_array($_POST['source'] ?? '', ['menu', 'stocked', 'manual'], true) ? $_POST['source'] : 'menu';
+            $details = $_POST['details'] ?? '';
+            if (!is_string($details) || mb_strlen($details, 'UTF-8') > 255) {
+                flash('error', 'Details must be 255 characters or fewer.');
+                redirect('list', $listParams);
+            }
+            $details = trim($details);
+            $existing = db_row($db,
+                "SELECT id, state FROM shopping_list_items WHERE list_id = ? AND item_id = ?
+                 ORDER BY CASE WHEN state IN ('needed', 'in_cart') THEN 0 ELSE 1 END, id LIMIT 1",
+                [$listId, $itemId]);
+            if ($existing === null) {
                 db_exec($db,
-                    'INSERT INTO shopping_list_items (list_id, item_id, qty, unit, qty_text, source, state, recipe_id)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                    'INSERT INTO shopping_list_items (list_id, item_id, qty, unit, qty_text, details, source, state, recipe_id)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
                     [
                         $listId, $itemId, $qty, $unit,
                         $qty === null ? (trim($_POST['qty'] ?? '') ?: null) : null,
-                        'menu',
+                        $details === '' ? null : $details,
+                        $source,
                         $action === 'accept' ? 'needed' : 'skipped',
                         $recipeId,
                     ]);
+            } else {
+                $state = $action === 'dismiss' ? 'skipped'
+                    : ($existing['state'] === 'in_cart' ? 'in_cart' : 'needed');
+                db_exec($db, 'UPDATE shopping_list_items SET details = ?, state = ? WHERE id = ? AND list_id = ?',
+                    [$details === '' ? null : $details, $state, (int)$existing['id'], $listId]);
             }
         } elseif ($action === 'add_manual') {
             $name = trim($_POST['item'] ?? '');
@@ -70,6 +90,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($action === 'remove_line') {
             db_exec($db, 'DELETE FROM shopping_list_items WHERE id = ? AND list_id = ?',
                 [(int)$_POST['line_id'], $listId]);
+        } elseif ($action === 'remove_all_lines') {
+            db_exec($db, "DELETE FROM shopping_list_items WHERE list_id = ? AND state IN ('needed', 'in_cart')",
+                [$listId]);
+            flash('ok', 'All items removed from the list.');
+        } elseif ($action === 'save_details') {
+            $details = $_POST['details'] ?? '';
+            if (!is_string($details) || mb_strlen($details, 'UTF-8') > 255) {
+                flash('error', 'Details must be 255 characters or fewer.');
+            } elseif (db_val($db, "SELECT id FROM shopping_list_items WHERE id = ? AND list_id = ?
+                                  AND state IN ('needed', 'in_cart')",
+                [(int)($_POST['line_id'] ?? 0), $listId]) === null) {
+                flash('error', 'Item not found on the open list.');
+            } else {
+                $details = trim($details);
+                db_exec($db, "UPDATE shopping_list_items SET details = ? WHERE id = ? AND list_id = ?
+                              AND state IN ('needed', 'in_cart')",
+                    [$details === '' ? null : $details, (int)($_POST['line_id'] ?? 0), $listId]);
+                flash('ok', 'Item details saved.');
+            }
+        } elseif ($action === 'set_stocked') {
+            $itemId = (int)($_POST['item_id'] ?? 0);
+            if (db_val($db, 'SELECT id FROM items WHERE id = ?', [$itemId]) === null) {
+                flash('error', 'Item not found.');
+            } else {
+                $stocked = ($_POST['stocked'] ?? '0') === '1' ? 1 : 0;
+                db_exec($db, 'UPDATE items SET stocked = ? WHERE id = ?', [$stocked, $itemId]);
+                flash('ok', 'Keep-in-stock setting updated.');
+            }
         } elseif ($action === 'unskip_line') {
             db_exec($db, "UPDATE shopping_list_items SET state = 'needed' WHERE id = ? AND list_id = ?",
                 [(int)$_POST['line_id'], $listId]);
@@ -78,7 +126,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash('ok', 'Shopping list closed.');
         }
     }
-    redirect('list', array_filter(['start' => $_GET['start'] ?? null, 'days' => $_GET['days'] ?? null]));
+    redirect('list', $listParams);
 }
 
 $list = open_list($db);
@@ -91,6 +139,7 @@ $days = max(1, min(28, (int)($_GET['days'] ?? 7)));
 
 // ---- Build menu suggestions: expand rotation, aggregate ingredients. ----
 $suggestions = [];
+$suggestionGroups = [];
 if ($list !== null) {
     $entries = expand_menu($db, $start, $days);
     $recipeUses = []; // recipe_id => [dates...]
@@ -103,9 +152,11 @@ if ($list !== null) {
 
     $onList = [];
     foreach (db_all($db,
-        'SELECT item_id FROM shopping_list_items WHERE list_id = ? AND item_id IS NOT NULL',
+        "SELECT id, item_id, state, details FROM shopping_list_items
+         WHERE list_id = ? AND item_id IS NOT NULL
+         ORDER BY CASE WHEN state IN ('needed', 'in_cart') THEN 0 ELSE 1 END, id",
         [(int)$list['id']]) as $row) {
-        $onList[(int)$row['item_id']] = true;
+        $onList[(int)$row['item_id']] ??= $row;
     }
 
     if ($recipeUses) {
@@ -121,8 +172,8 @@ if ($list !== null) {
 
         foreach ($lines as $line) {
             $itemId = (int)$line['item_id'];
-            if (isset($onList[$itemId])) {
-                continue; // already handled on this list
+            if (($onList[$itemId]['state'] ?? null) === 'skipped') {
+                continue;
             }
             $timesUsed = count($recipeUses[(int)$line['recipe_id']]);
             if (!isset($suggestions[$itemId])) {
@@ -133,6 +184,7 @@ if ($list !== null) {
                     'texts'     => [],     // unparseable quantity texts
                     'recipes'   => [],
                     'recipe_id' => (int)$line['recipe_id'],
+                    'source'    => 'menu',
                 ];
             }
             $s = &$suggestions[$itemId];
@@ -145,7 +197,59 @@ if ($list !== null) {
             $s['recipes'][$line['recipe_name']] = true;
             unset($s);
         }
-        ksort($suggestions);
+        foreach ($suggestions as &$s) {
+            $s['qty'] = suggestion_qty($s);
+        }
+        unset($s);
+    }
+
+    // ---- Keep-in-stock staples, or the full item catalog. ----
+    foreach (db_all($db,
+        'SELECT id, name, default_qty, default_unit, qty_text, stocked FROM items'
+        . ($showAll ? '' : ' WHERE stocked = 1 AND active = 1')
+        . ' ORDER BY name') as $row) {
+        $itemId = (int)$row['id'];
+        if (($onList[$itemId]['state'] ?? null) === 'skipped') {
+            continue;
+        }
+        if (!isset($suggestions[$itemId])) {
+            $suggestions[$itemId] = [
+                'item_id'   => $itemId,
+                'item_name' => $row['name'],
+                'qty'      => format_qty($row['default_qty'] !== null ? (float)$row['default_qty'] : null,
+                    $row['default_unit'], $row['qty_text']),
+                'recipes'  => [],
+                'recipe_id' => null,
+                'source'   => $row['stocked'] ? 'stocked' : 'manual',
+            ];
+        }
+        if ($row['stocked']) {
+            $suggestions[$itemId]['recipes']['Keep In stock'] = true;
+        }
+    }
+
+    if ($suggestions) {
+        $itemIds = array_keys($suggestions);
+        $ph = rtrim(str_repeat('?,', count($itemIds)), ',');
+        foreach (db_all($db,
+            "SELECT i.id, i.stocked, c.id AS category_id, c.name AS category_name
+             FROM items i LEFT JOIN categories c ON c.id = i.category_id
+             WHERE i.id IN ($ph)
+             ORDER BY c.sort_order IS NULL, c.sort_order, c.name, i.name", $itemIds) as $row) {
+            $categoryId = $row['category_id'] ?? 'uncategorized';
+            if (!isset($suggestionGroups[$categoryId])) {
+                $suggestionGroups[$categoryId] = [
+                    'name' => $row['category_name'] ?? 'Uncategorized',
+                    'items' => [],
+                ];
+            }
+            $suggestion = $suggestions[(int)$row['id']];
+            $suggestion['stocked'] = (bool)$row['stocked'];
+            $line = $onList[(int)$row['id']] ?? null;
+            $suggestion['list_line'] = $line !== null && in_array($line['state'], ['needed', 'in_cart'], true)
+                ? $line : null;
+            $suggestionGroups[$categoryId]['items'][] = $suggestion;
+        }
     }
 }
 
@@ -188,7 +292,7 @@ if ($list === null): ?>
 <?php else: ?>
 
 <div class="card">
-  <h2>Suggestions from the menu</h2>
+  <h2>Suggestions</h2>
   <form method="get" class="form-row" data-autosubmit>
     <input type="hidden" name="p" value="list">
     <div>
@@ -203,37 +307,53 @@ if ($list === null): ?>
         <?php endforeach; ?>
       </select>
     </div>
+    <div>
+      <label><input type="checkbox" name="show_all" value="1" <?= $showAll ? 'checked' : '' ?>> Show all items</label>
+    </div>
   </form>
-  <p class="small muted">The menu only <em>suggests</em> — nothing is added until you choose.
-     “Have it” hides the item for this list.</p>
+  <p class="small muted">The menu and keep-in-stock staples only <em>suggest</em> — nothing is added until you choose.
+     Editing details marks an item as needed. “Have it” hides the item for this list.</p>
 
   <?php if (!$suggestions): ?>
-    <p class="muted">No new suggestions for this period<?= $list ? ' (items already on the list are not repeated)' : '' ?>.</p>
+    <p class="muted">No suggestions for this period.</p>
+  <?php else: ?>
+    <div class="suggestion-column-heading"><span>Keep In Stock</span></div>
   <?php endif; ?>
 
-  <?php foreach ($suggestions as $s): ?>
-    <div class="suggestion">
-      <div class="what">
-        <strong><?= e($s['item_name']) ?></strong>
-        <?php $q = suggestion_qty($s); if ($q !== ''): ?> — <?= e($q) ?><?php endif; ?>
-        <div class="from">for <?= e(implode(', ', array_keys($s['recipes']))) ?></div>
-      </div>
-      <form method="post" class="inline-form">
+  <?php foreach ($suggestionGroups as $group): ?>
+    <h3><?= e($group['name']) ?></h3>
+    <?php foreach ($group['items'] as $s): ?>
+    <div class="suggestion <?= $s['list_line'] !== null ? 'suggestion-needed' : '' ?>">
+      <form method="post" class="suggestion-main" data-suggestion>
         <?= csrf_field() ?>
-        <input type="hidden" name="action" value="accept">
         <input type="hidden" name="item_id" value="<?= $s['item_id'] ?>">
-        <input type="hidden" name="recipe_id" value="<?= $s['recipe_id'] ?>">
-        <input type="hidden" name="qty" value="<?= e(suggestion_qty($s)) ?>">
-        <button type="submit" class="btn-small">Need it</button>
+        <input type="hidden" name="recipe_id" value="<?= $s['recipe_id'] ?? '' ?>">
+        <input type="hidden" name="source" value="<?= e($s['source']) ?>">
+        <input type="hidden" name="qty" value="<?= e($s['qty']) ?>">
+        <div class="what">
+          <strong><?= e($s['item_name']) ?></strong>
+          <?php if ($s['qty'] !== ''): ?> — <?= e($s['qty']) ?><?php endif; ?>
+          <?php if ($s['list_line'] !== null): ?><span class="tag-chip">Needed</span><?php endif; ?>
+          <?php if ($s['recipes']): ?>
+            <div class="from">for <?= e(implode(', ', array_keys($s['recipes']))) ?></div>
+          <?php endif; ?>
+        </div>
+        <input type="text" name="details" class="suggestion-details" size="25" maxlength="255"
+               value="<?= e($s['list_line']['details'] ?? '') ?>"
+               aria-label="Details for <?= e($s['item_name']) ?>" placeholder="Amount, brand, or specifics">
+        <button type="submit" name="action" value="accept" class="btn-small" data-need-it>Need it</button>
+        <button type="submit" name="action" value="dismiss" class="btn-small btn-quiet">Have it</button>
       </form>
-      <form method="post" class="inline-form">
+      <form method="post" class="suggestion-stocked" data-autosubmit>
         <?= csrf_field() ?>
-        <input type="hidden" name="action" value="dismiss">
+        <input type="hidden" name="action" value="set_stocked">
         <input type="hidden" name="item_id" value="<?= $s['item_id'] ?>">
-        <input type="hidden" name="recipe_id" value="<?= $s['recipe_id'] ?>">
-        <button type="submit" class="btn-small btn-quiet">Have it</button>
+        <input type="hidden" name="stocked" value="0">
+        <input type="checkbox" name="stocked" value="1" aria-label="Keep <?= e($s['item_name']) ?> in stock"
+               <?= $s['stocked'] ? 'checked' : '' ?>>
       </form>
     </div>
+    <?php endforeach; ?>
   <?php endforeach; ?>
 </div>
 
@@ -263,12 +383,38 @@ if ($list === null): ?>
 <div class="card">
   <h2><?= e($list['name']) ?> — <?= count($needed) ?> item<?= count($needed) === 1 ? '' : 's' ?></h2>
   <table class="grid">
-    <tr><th>Item</th><th>Qty</th><th>Source</th><th></th></tr>
+    <tr>
+      <th>Item</th><th>Qty</th><th>Details</th><th>Source</th>
+      <th>
+        <form method="post" class="inline-form">
+          <?= csrf_field() ?>
+          <input type="hidden" name="action" value="remove_all_lines">
+          <button type="submit" class="btn-small btn-danger"
+                  data-confirm="Remove all needed items from this list?">Remove all</button>
+        </form>
+      </th>
+    </tr>
     <?php foreach ($needed as $line): ?>
       <tr>
         <td><?= e($line['item_name'] ?? $line['name_text']) ?><?= $line['state'] === 'in_cart' ? ' <span class="tag-chip">in cart</span>' : '' ?></td>
         <td><?= e(format_qty($line['qty'] !== null ? (float)$line['qty'] : null, $line['unit'], $line['qty_text'])) ?></td>
-        <td class="small muted"><?= $line['source'] === 'menu' ? 'menu' . ($line['recipe_name'] ? ': ' . e($line['recipe_name']) : '') : 'manual' ?></td>
+        <td>
+          <form method="post" class="form-row">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="save_details">
+            <input type="hidden" name="line_id" value="<?= $line['id'] ?>">
+            <input type="text" name="details" maxlength="255" value="<?= e($line['details']) ?>"
+                   aria-label="Details for <?= e($line['item_name'] ?? $line['name_text']) ?>" placeholder="Amount, brand, or specifics">
+            <button type="submit" class="btn-small">Save</button>
+          </form>
+        </td>
+        <td class="small muted"><?php
+          if ($line['source'] === 'menu') {
+              echo 'menu' . ($line['recipe_name'] ? ': ' . e($line['recipe_name']) : '');
+          } else {
+              echo $line['source'] === 'stocked' ? 'stocked' : 'manual';
+          }
+        ?></td>
         <td>
           <form method="post" class="inline-form">
             <?= csrf_field() ?>
@@ -279,7 +425,7 @@ if ($list === null): ?>
         </td>
       </tr>
     <?php endforeach; ?>
-    <?php if (!$needed): ?><tr><td colspan="4" class="muted">Nothing on the list yet.</td></tr><?php endif; ?>
+    <?php if (!$needed): ?><tr><td colspan="5" class="muted">Nothing on the list yet.</td></tr><?php endif; ?>
   </table>
 
   <?php if ($skipped): ?>

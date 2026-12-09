@@ -7,7 +7,14 @@ A PHP + MariaDB web app for household grocery management:
    dinners can supply later "leftover" lunches).
 2. **Shopping list builder** — the menu *suggests* groceries for a date range;
    you accept ("need it") or dismiss ("have it at home") each suggestion and
-   add anything else manually. Nothing lands on the list automatically.
+   add anything else manually. Menu ingredients and keep-in-stock staples
+   appear together, grouped by category sort order and alphabetized within
+   each category. "Show all items" also displays the rest of the catalog,
+   including inactive items; items marked "Have it" remain hidden. The
+   subtext lists the meals and/or "Keep In stock".
+   Selecting "Need it" keeps a suggestion visible and marks it as needed.
+   Entering details such as an amount, brand, or "cherry" also marks it
+   needed when the field loses focus.
 3. **Sorted shopping view** — the list ordered by your route through a chosen
    store (sections/aisles in walking order), phone-friendly with tap-to-check.
 
@@ -161,6 +168,9 @@ apache/            local Apache alias snippet
 - **Schema changes** must be applied to the template **and** every account
   database. Keep ALTER statements in numbered files (e.g.
   `sql/migrations/001_add_brands.sql`) and run them against each database.
+  For item details, run `sql/migrations/002_add_shopping_list_item_details.sql`
+  on existing databases before deploying the updated app. A freshly loaded
+  template schema already includes the column.
   (Planned future extensions — brands with required/preferred/cheapest
   levels, price tracking per item/store, unit conversions, richer route
   planning — attach to the existing keys; see the schema comments.)

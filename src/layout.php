@@ -20,7 +20,7 @@ function page_header(string $title, string $active = ''): void
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= e($title) ?> — Grocery</title>
-<link rel="stylesheet" href="<?= e(rtrim(config()['base_url'], '/')) ?>/assets/css/app.css">
+<link rel="stylesheet" href="<?= e(rtrim(config()['base_url'], '/')) ?>/assets/css/app.css?v=<?= (int)filemtime(__DIR__ . '/../public/assets/css/app.css') ?>">
 </head>
 <body>
 <header class="topbar">

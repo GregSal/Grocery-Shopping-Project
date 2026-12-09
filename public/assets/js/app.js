@@ -6,6 +6,16 @@ document.addEventListener('DOMContentLoaded', function () {
     form.addEventListener('change', function () { form.submit(); });
   });
 
+  document.querySelectorAll('form[data-suggestion]').forEach(function (form) {
+    var pending;
+    form.querySelector('input[name=details]').addEventListener('change', function () {
+      pending = setTimeout(function () {
+        form.requestSubmit(form.querySelector('[data-need-it]'));
+      }, 0);
+    });
+    form.addEventListener('submit', function () { clearTimeout(pending); });
+  });
+
   // Shopping view: checkbox posts state change in the background.
   document.querySelectorAll('.shop-item input[type=checkbox]').forEach(function (box) {
     box.addEventListener('change', function () {

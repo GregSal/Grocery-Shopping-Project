@@ -41,7 +41,7 @@ $store = $storeId !== null
 $sections = [];
 if ($list !== null && $store !== null) {
     $rows = db_all($db,
-        'SELECT sli.id, sli.state, sli.qty, sli.unit, sli.qty_text,
+        'SELECT sli.id, sli.state, sli.qty, sli.unit, sli.qty_text, sli.details,
                 COALESCE(i.name, sli.name_text) AS display_name,
                 ss.name AS section_name, ss.sort_order AS section_order
          FROM shopping_list_items sli
@@ -94,7 +94,11 @@ if ($list === null): ?>
         <label class="shop-item <?= $row['state'] === 'in_cart' ? 'in-cart' : '' ?>"
                data-id="<?= $row['id'] ?>" data-csrf="<?= e($csrf) ?>" data-url="<?= e($postUrl) ?>">
           <input type="checkbox" <?= $row['state'] === 'in_cart' ? 'checked' : '' ?>>
-          <span class="name"><?= e($row['display_name']) ?></span>
+          <span class="name"><?= e($row['display_name']) ?>
+            <?php if ($row['details'] !== null && $row['details'] !== ''): ?>
+              <span class="shop-details"><?= e($row['details']) ?></span>
+            <?php endif; ?>
+          </span>
           <span class="qty"><?= e(format_qty($row['qty'] !== null ? (float)$row['qty'] : null, $row['unit'], $row['qty_text'])) ?></span>
         </label>
       <?php endforeach; ?>
