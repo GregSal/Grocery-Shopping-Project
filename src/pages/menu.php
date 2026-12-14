@@ -84,8 +84,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $allMealTimes = db_all($db, 'SELECT * FROM meal_times ORDER BY sort_order, name');
 $mealTimes    = array_values(array_filter($allMealTimes, fn($mt) => (int)$mt['enabled'] === 1));
-$recipes      = db_all($db, 'SELECT id, name, lunch_leftovers FROM recipes WHERE active = 1 ORDER BY name');
-$leftoverRecipes = array_values(array_filter($recipes, fn($r) => (int)$r['lunch_leftovers'] === 1));
+$recipes      = db_all($db, 'SELECT id, name, meal_time_id, lunch_leftovers FROM recipes WHERE active = 1 ORDER BY name');
+$mealTypeById = [];
+foreach ($allMealTimes as $mt) {
+    $mealTypeById[(int)$mt['id']] = strtolower((string)$mt['name']);
+}
+$plannedRecipeIds = array_fill_keys(array_map('intval', array_column(
+    db_all($db, 'SELECT DISTINCT recipe_id FROM menu_slots WHERE week_no BETWEEN 1 AND ?', [ROTATION_WEEKS]),
+    'recipe_id'
+)), true);
+$leftoverRecipes = array_values(array_filter(
+    $recipes,
+    fn($r) => (int)$r['lunch_leftovers'] === 1 && isset($plannedRecipeIds[(int)$r['id']])
+));
 
 $anchorRaw = db_val($db, "SELECT setting_value FROM settings WHERE setting_key = 'rotation_anchor_date'");
 $today = new DateTimeImmutable('today');
@@ -161,18 +172,33 @@ page_header('Menu planning', 'menu');
               $key = $dow . '-' . $mt['id'];
               $sel = isset($slots[$key]) ? 'r' . $slots[$key]
                    : (isset($leftovers[$key]) ? 'l' . $leftovers[$key] : '');
+              $mealType = strtolower((string)$mt['name']);
+              $allowedMealTypes = match ($mealType) {
+                  'breakfast', 'lunch', 'snack' => [$mealType],
+                  'dinner', 'supper' => ['dinner', 'supper'],
+                  default => null,
+              };
+              $slotRecipes = $allowedMealTypes === null
+                  ? $recipes
+                  : array_values(array_filter(
+                      $recipes,
+                      fn($r) => in_array($mealTypeById[(int)$r['meal_time_id']] ?? '', $allowedMealTypes, true)
+                  ));
+              $slotLeftoverRecipes = $allowedMealTypes === null || in_array($mealType, ['lunch', 'dinner', 'supper'], true)
+                  ? $leftoverRecipes
+                  : [];
             ?>
             <td>
               <select name="slot[<?= $dow ?>][<?= $mt['id'] ?>]">
                 <option value="">—</option>
                 <optgroup label="Recipes">
-                  <?php foreach ($recipes as $r): ?>
+                  <?php foreach ($slotRecipes as $r): ?>
                     <option value="r<?= $r['id'] ?>" <?= $sel === 'r' . $r['id'] ? 'selected' : '' ?>><?= e($r['name']) ?></option>
                   <?php endforeach; ?>
                 </optgroup>
-                <?php if ($leftoverRecipes): ?>
+                <?php if ($slotLeftoverRecipes): ?>
                   <optgroup label="Leftovers from…">
-                    <?php foreach ($leftoverRecipes as $r): ?>
+                    <?php foreach ($slotLeftoverRecipes as $r): ?>
                       <option value="l<?= $r['id'] ?>" <?= $sel === 'l' . $r['id'] ? 'selected' : '' ?>>↩ <?= e($r['name']) ?></option>
                     <?php endforeach; ?>
                   </optgroup>
@@ -204,16 +230,20 @@ page_header('Menu planning', 'menu');
           <?php endif; ?>
         </td>
         <td>
-          <form method="post" class="inline-form">
-            <?= csrf_field() ?>
-            <input type="hidden" name="action" value="toggle_skip">
-            <input type="hidden" name="week" value="<?= $week ?>">
-            <input type="hidden" name="date" value="<?= e($entry['date']->format('Y-m-d')) ?>">
-            <input type="hidden" name="meal_time_id" value="<?= $entry['meal_time_id'] ?>">
-            <button type="submit" class="btn-small <?= $entry['skipped'] ? '' : 'btn-quiet' ?>">
-              <?= $entry['skipped'] ? 'Unskip' : 'Skip' ?>
-            </button>
-          </form>
+          <?php if ($entry['is_leftover']): ?>
+            <button type="button" class="btn-small btn-quiet" disabled title="Leftover meals are automatically skipped.">Skipped</button>
+          <?php else: ?>
+            <form method="post" class="inline-form">
+              <?= csrf_field() ?>
+              <input type="hidden" name="action" value="toggle_skip">
+              <input type="hidden" name="week" value="<?= $week ?>">
+              <input type="hidden" name="date" value="<?= e($entry['date']->format('Y-m-d')) ?>">
+              <input type="hidden" name="meal_time_id" value="<?= $entry['meal_time_id'] ?>">
+              <button type="submit" class="btn-small <?= $entry['skipped'] ? '' : 'btn-quiet' ?>">
+                <?= $entry['skipped'] ? 'Unskip' : 'Skip' ?>
+              </button>
+            </form>
+          <?php endif; ?>
         </td>
       </tr>
     <?php endforeach; ?>

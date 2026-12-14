@@ -93,7 +93,7 @@ function expand_menu(PDO $db, DateTimeImmutable $start, int $days): array
                 'leftover_of_id'   => $left && $left['source_recipe_id'] !== null ? (int)$left['source_recipe_id'] : null,
                 'leftover_of_name' => $left['recipe_name'] ?? null,
                 'is_leftover'      => $left !== null,
-                'skipped'          => isset($skips[$date->format('Y-m-d') . '-' . $mt['id']]),
+                'skipped'          => $left !== null || isset($skips[$date->format('Y-m-d') . '-' . $mt['id']]),
             ];
         }
     }
