@@ -1,0 +1,7 @@
+/opt/lampp/bin/mysql -h 127.0.0.1 -u root grocery_template  < sql/migrations/003_convert_meal_descriptions_to_meal_complexity.sql
+
+/opt/lampp/bin/mysql -h 127.0.0.1 -u root grocery_acct_dev < sql/migrations/003_convert_meal_descriptions_to_meal_complexity.sql
+
+/opt/lampp/bin/mysql -h 127.0.0.1 -u root grocery_template  < sql/migrations/004_replace_meal_tags.sql
+
+/opt/lampp/bin/mysql -h 127.0.0.1 -u root grocery_acct_dev < sql/migrations/004_replace_meal_tags.sql

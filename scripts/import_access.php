@@ -20,7 +20,7 @@ declare(strict_types=1);
  *   Loblaws / Metro / Farm Boy       -> stores + store_sections
  *   Seasons                          -> seasons
  *   meal_time                        -> meal_times
- *   meals_Description                -> meal_descriptions
+ *   meals_Description                -> recipe meal-time mapping
  *   People / Cook                    -> people / recipe_cooks
  *   Meals                            -> recipes
  *   Ingredients                      -> recipe_items
@@ -113,7 +113,7 @@ echo 'Access tables found: ' . implode(', ', $accessTables) . "\n\n";
 $db->exec('SET FOREIGN_KEY_CHECKS = 0');
 foreach (['shopping_list_items', 'shopping_lists', 'item_placements', 'store_sections', 'stores',
           'menu_leftovers', 'menu_skips', 'menu_slots', 'recipe_items', 'recipe_cooks', 'recipe_tags',
-          'recipes', 'people', 'meal_descriptions', 'meal_tags', 'seasons', 'meal_times',
+          'recipes', 'people', 'meal_complexity', 'meal_tags', 'seasons', 'meal_times',
           'items', 'categories'] as $t) {
     $db->exec("TRUNCATE TABLE $t");
 }
@@ -154,7 +154,36 @@ if (!$mealTimeIdByName) {
         $mealTimeIdByName[norm($n)] = (int)$db->lastInsertId();
     }
 }
+$supperKey = norm('Supper');
+if (!isset($mealTimeIdByName[$supperKey])) {
+    $sortOrder = (int)db_val($db, 'SELECT COALESCE(MAX(sort_order), 0) + 1 FROM meal_times');
+    db_exec($db, 'INSERT INTO meal_times (name, sort_order, enabled) VALUES (?, ?, 1)', ['Supper', $sortOrder]);
+    $mealTimeIdByName[$supperKey] = (int)$db->lastInsertId();
+}
+$supperMealTimeId = $mealTimeIdByName[$supperKey];
 echo 'meal_times: ' . count($mealTimeIdByName) . "\n";
+
+// Keep the old description-to-meal-time relationship for recipe migration.
+$mealTimeIdByDescription = [];
+foreach (mdb_rows($file, 'meals_Description') as $row) {
+    $descriptionId = val($row, 'Description ID');
+    $mealTimeId = val($row, 'Meal_time_ID');
+    if ($descriptionId === null || $mealTimeId === null) { continue; }
+    $mealTimeIdByDescription[(int)$descriptionId] = $mealTimeIdByOld[(int)$mealTimeId] ?? null;
+}
+echo 'legacy meal-time mappings: ' . count($mealTimeIdByDescription) . "\n";
+
+foreach ([
+    ['Quick', 'Meal that takes less than 1/2 hour to prepare', 1],
+    ['Regular', 'Meal that takes between 1/2 hour and 1 hour to prepare', 2],
+    ['Long Preparation', 'Meal that takes more that 1 hour to prepare', 3],
+    ['Extra Prep', 'Meal that requires preparation the day before', 4],
+    ['None', 'Meal that requires no preparation e.g. Leftovers, eating out', 5],
+] as [$name, $description, $sortOrder]) {
+    db_exec($db, 'INSERT INTO meal_complexity (name, description, sort_order) VALUES (?, ?, ?)',
+        [$name, $description, $sortOrder]);
+}
+echo "meal_complexity: 5\n";
 
 // ---------------------------------------------------------------- seasons
 $seasonIdByOld = [];
@@ -167,25 +196,6 @@ foreach (mdb_rows($file, 'Seasons') as $row) {
     $seasonIdByOld[(int)$old] = (int)$db->lastInsertId();
 }
 echo 'seasons: ' . count($seasonIdByOld) . "\n";
-
-// ---------------------------------------------------------------- descriptions
-$descIdByOld = [];
-foreach (mdb_rows($file, 'meals_Description') as $row) {
-    $name = val($row, 'Description_name');
-    $old  = val($row, 'Description ID');
-    if ($name === null || $old === null) { continue; }
-    $mt = val($row, 'Meal_time_ID');
-    db_exec($db,
-        'INSERT INTO meal_descriptions (meal_time_id, name, summary, sort_order) VALUES (?, ?, ?, ?)',
-        [
-            $mt !== null ? ($mealTimeIdByOld[(int)$mt] ?? null) : null,
-            $name,
-            val($row, 'Summary'),
-            (int)(val($row, 'Sort Order') ?? 0),
-        ]);
-    $descIdByOld[(int)$old] = (int)$db->lastInsertId();
-}
-echo 'meal_descriptions: ' . count($descIdByOld) . "\n";
 
 // ---------------------------------------------------------------- people
 $personIdByOld = [];
@@ -279,12 +289,14 @@ foreach (mdb_rows($file, 'Meals') as $row) {
     }
     $season = val($row, 'Season_ID');
     $desc   = val($row, 'Description');
+    $mealTimeId = $desc !== null ? ($mealTimeIdByDescription[(int)$desc] ?? null) : null;
     db_exec($db,
-        'INSERT INTO recipes (name, season_id, description_id, lunch_leftovers, notes, active) VALUES (?, ?, ?, ?, ?, ?)',
+        'INSERT INTO recipes (name, season_id, meal_time_id, complexity_id, lunch_leftovers, notes, active)
+         VALUES (?, ?, ?, NULL, ?, ?, ?)',
         [
             $unique,
             $season !== null ? ($seasonIdByOld[(int)$season] ?? null) : null,
-            $desc !== null ? ($descIdByOld[(int)$desc] ?? null) : null,
+            $mealTimeId ?? $supperMealTimeId,
             boolval01(val($row, 'Lunch Leftovers')),
             val($row, 'Notes'),
             boolval01(val($row, 'Active') ?? '1'),
@@ -393,8 +405,14 @@ foreach (mdb_rows($file, 'Lunch_leftovers') as $row) {
 echo "menu_leftovers: $leftovers\n";
 
 // ---------------------------------------------------------------- starter tags
-db_exec($db, 'INSERT INTO meal_tags (name, sort_order) VALUES (?, 1), (?, 2), (?, 3)',
-    ['Quick', 'Vegetarian', 'Favourite']);
+db_exec($db, 'INSERT INTO meal_tags (name, description, sort_order)
+              VALUES (?, ?, 1), (?, ?, 2), (?, ?, 3), (?, ?, 4)',
+    [
+        'Hot', 'Cooked meal served hot',
+        'Cold', 'Meal that don\'t require heating up',
+        'Vegetarian', 'Non-meat meal',
+        'Travel', 'Meals which can be eaten on-the-go',
+    ]);
 
 echo "\nDone. Review the template through the app (create a fresh test account),\n";
 echo "then re-run this script after fixing anything in the Access file or mapping.\n";

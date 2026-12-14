@@ -9,5 +9,6 @@ lookup_crud_page([
     'nav'         => 'recipes',
     'title'       => 'Meal tags',
     'has_sort'    => true,
+    'has_description' => true,
     'delete_note' => 'The tag is removed from all recipes.',
 ]);

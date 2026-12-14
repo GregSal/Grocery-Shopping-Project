@@ -7,14 +7,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_verify();
     if (($_POST['action'] ?? '') === 'add') {
         $name = trim($_POST['name'] ?? '');
-        if ($name !== '') {
+        $mealTimeId = (int)($_POST['meal_time_id'] ?? 0);
+        if ($name !== '' && $mealTimeId > 0) {
             try {
-                db_exec($db, 'INSERT INTO recipes (name, active) VALUES (?, 1)', [$name]);
+                db_exec($db, 'INSERT INTO recipes (name, meal_time_id, active) VALUES (?, ?, 1)', [$name, $mealTimeId]);
                 redirect('recipe', ['id' => (int)$db->lastInsertId()]);
             } catch (PDOException $ex) {
                 flash('error', str_contains($ex->getMessage(), 'Duplicate')
                     ? 'A recipe with that name already exists.' : $ex->getMessage());
             }
+        } elseif ($name !== '') {
+            flash('error', 'Choose a meal time.');
         }
     } elseif (($_POST['action'] ?? '') === 'delete') {
         db_exec($db, 'DELETE FROM recipes WHERE id = ?', [(int)$_POST['id']]);
@@ -23,18 +26,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     redirect('recipes');
 }
 
-$tags    = db_all($db, 'SELECT * FROM meal_tags ORDER BY sort_order, name');
-$seasons = db_all($db, 'SELECT * FROM seasons ORDER BY name');
+$tags      = db_all($db, 'SELECT * FROM meal_tags ORDER BY sort_order, name');
+$seasons   = db_all($db, 'SELECT * FROM seasons ORDER BY name');
+$mealTimes = db_all($db, 'SELECT * FROM meal_times ORDER BY sort_order, name');
+$supperMealTimeId = db_val($db, 'SELECT id FROM meal_times WHERE name = ?', ['Supper']);
 
 $filterTag    = ($_GET['tag'] ?? '') !== '' ? (int)$_GET['tag'] : null;
 $filterSeason = ($_GET['season'] ?? '') !== '' ? (int)$_GET['season'] : null;
 $showInactive = ($_GET['inactive'] ?? '') === '1';
 $search       = trim($_GET['q'] ?? '');
 
-$sql = 'SELECT r.*, s.name AS season_name, d.name AS description_name
+$sql = 'SELECT r.*, s.name AS season_name, mt.name AS meal_time_name,
+               mc.name AS complexity_name
         FROM recipes r
         LEFT JOIN seasons s ON s.id = r.season_id
-        LEFT JOIN meal_descriptions d ON d.id = r.description_id
+        JOIN meal_times mt ON mt.id = r.meal_time_id
+        LEFT JOIN meal_complexity mc ON mc.id = r.complexity_id
         WHERE 1=1';
 $params = [];
 if (!$showInactive)         { $sql .= ' AND r.active = 1'; }
@@ -95,12 +102,22 @@ page_header('Recipes', 'recipes');
     <?= csrf_field() ?>
     <input type="hidden" name="action" value="add">
     <div><label>Name</label><input type="text" name="name" required></div>
+    <div>
+      <label>Meal time</label>
+      <select name="meal_time_id" required>
+        <?php foreach ($mealTimes as $mealTime): ?>
+          <option value="<?= $mealTime['id'] ?>" <?= (int)$supperMealTimeId === (int)$mealTime['id'] ? 'selected' : '' ?>>
+            <?= e($mealTime['name']) ?>
+          </option>
+        <?php endforeach; ?>
+      </select>
+    </div>
     <div><button type="submit">Create &amp; edit</button></div>
   </form>
 </div>
 
 <table class="grid">
-  <tr><th>Recipe</th><th>Type</th><th>Season</th><th>Tags</th><th></th></tr>
+  <tr><th>Recipe</th><th>Meal time</th><th>Meal complexity</th><th>Season</th><th>Tags</th><th></th></tr>
   <?php foreach ($recipes as $r): ?>
     <tr>
       <td>
@@ -108,7 +125,8 @@ page_header('Recipes', 'recipes');
         <?= $r['active'] ? '' : ' <span class="muted small">(retired)</span>' ?>
         <?= $r['lunch_leftovers'] ? ' <span class="tag-chip">leftovers→lunch</span>' : '' ?>
       </td>
-      <td><?= e($r['description_name'] ?? '—') ?></td>
+      <td><?= e($r['meal_time_name']) ?></td>
+      <td><?= e($r['complexity_name'] ?? '—') ?></td>
       <td><?= e($r['season_name'] ?? '—') ?></td>
       <td>
         <?php foreach ($tagsByRecipe[(int)$r['id']] ?? [] as $tn): ?>
@@ -126,7 +144,7 @@ page_header('Recipes', 'recipes');
       </td>
     </tr>
   <?php endforeach; ?>
-  <?php if (!$recipes): ?><tr><td colspan="5" class="muted">No recipes match.</td></tr><?php endif; ?>
+  <?php if (!$recipes): ?><tr><td colspan="6" class="muted">No recipes match.</td></tr><?php endif; ?>
 </table>
 <?php
 page_footer();

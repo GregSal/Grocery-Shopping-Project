@@ -14,13 +14,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
     try {
         if ($action === 'save') {
+            $mealTimeId = (int)($_POST['meal_time_id'] ?? 0);
+            if ($mealTimeId === 0 || db_val($db, 'SELECT id FROM meal_times WHERE id = ?', [$mealTimeId]) === null) {
+                flash('error', 'Choose a valid meal time.');
+                redirect('recipe', ['id' => $id]);
+            }
             db_exec($db,
-                'UPDATE recipes SET name = ?, season_id = ?, description_id = ?, lunch_leftovers = ?, notes = ?, active = ?
+                'UPDATE recipes SET name = ?, season_id = ?, meal_time_id = ?, complexity_id = ?, lunch_leftovers = ?, notes = ?, active = ?
                  WHERE id = ?',
                 [
                     trim($_POST['name'] ?? ''),
                     ($_POST['season_id'] ?? '') !== '' ? (int)$_POST['season_id'] : null,
-                    ($_POST['description_id'] ?? '') !== '' ? (int)$_POST['description_id'] : null,
+                    $mealTimeId,
+                    ($_POST['complexity_id'] ?? '') !== '' ? (int)$_POST['complexity_id'] : null,
                     isset($_POST['lunch_leftovers']) ? 1 : 0,
                     trim($_POST['notes'] ?? '') ?: null,
                     isset($_POST['active']) ? 1 : 0,
@@ -71,10 +77,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $seasons      = db_all($db, 'SELECT * FROM seasons ORDER BY name');
-$descriptions = db_all($db,
-    'SELECT d.*, mt.name AS meal_time_name FROM meal_descriptions d
-     LEFT JOIN meal_times mt ON mt.id = d.meal_time_id
-     ORDER BY mt.sort_order IS NULL, mt.sort_order, d.sort_order, d.name');
+$mealTimes    = db_all($db, 'SELECT * FROM meal_times ORDER BY sort_order, name');
+$complexities = db_all($db, 'SELECT * FROM meal_complexity ORDER BY sort_order, name');
 $tags    = db_all($db, 'SELECT * FROM meal_tags ORDER BY sort_order, name');
 $people  = db_all($db, 'SELECT * FROM people ORDER BY name');
 $items   = db_all($db, 'SELECT * FROM items ORDER BY name');
@@ -108,12 +112,22 @@ page_header('Recipe: ' . $recipe['name'], 'recipes');
         </select>
       </div>
       <div>
-        <label>Meal type</label>
-        <select name="description_id">
+        <label>Meal time</label>
+        <select name="meal_time_id" required>
+          <?php foreach ($mealTimes as $mealTime): ?>
+            <option value="<?= $mealTime['id'] ?>" <?= (int)$recipe['meal_time_id'] === (int)$mealTime['id'] ? 'selected' : '' ?>>
+              <?= e($mealTime['name']) ?>
+            </option>
+          <?php endforeach; ?>
+        </select>
+      </div>
+      <div>
+        <label>Meal complexity</label>
+        <select name="complexity_id">
           <option value="">—</option>
-          <?php foreach ($descriptions as $d): ?>
-            <option value="<?= $d['id'] ?>" <?= (int)$recipe['description_id'] === (int)$d['id'] ? 'selected' : '' ?>>
-              <?= e(($d['meal_time_name'] ? $d['meal_time_name'] . ': ' : '') . $d['name']) ?>
+          <?php foreach ($complexities as $complexity): ?>
+            <option value="<?= $complexity['id'] ?>" <?= (int)$recipe['complexity_id'] === (int)$complexity['id'] ? 'selected' : '' ?>>
+              <?= e($complexity['name']) ?>
             </option>
           <?php endforeach; ?>
         </select>
@@ -126,6 +140,9 @@ page_header('Recipe: ' . $recipe['name'], 'recipes');
         <label style="display:inline-block; font-weight: normal; margin-right: 0.8rem;">
           <input type="checkbox" name="tags[]" value="<?= $t['id'] ?>" <?= in_array((int)$t['id'], $myTags, true) ? 'checked' : '' ?>>
           <?= e($t['name']) ?>
+          <?php if (!empty($t['description'])): ?>
+            <span class="small muted">— <?= e($t['description']) ?></span>
+          <?php endif; ?>
         </label>
       <?php endforeach; ?>
     <?php endif; ?>

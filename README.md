@@ -111,8 +111,11 @@ code --user-data-dir=/tmp/grocery-vscode-test --disable-extensions \
 `scripts/import_access.php` extracts the legacy Access database with mdbtools
 and maps it into the new schema (categories, items, per-store aisles →
 normalized stores/sections/placements, meals → recipes with seasons, cooks,
-meal types, leftover flags, the 4-week menu rotation, and leftover-lunch
-slots). It wipes and reloads `grocery_template` on each run, so iterate until
+meal times and meal complexity, leftover flags, the 4-week menu rotation, and
+leftover-lunch slots). Recipes retain their meal time where the old meal
+description provides one; otherwise they use Supper. Complexity is imported as
+the standard lookup, but is left unassigned for review. It wipes and reloads
+`grocery_template` on each run, so iterate until
 the result looks right, then create a fresh account to review it in the app.
 Existing account databases are never modified.
 
@@ -169,8 +172,14 @@ apache/            local Apache alias snippet
   database. Keep ALTER statements in numbered files (e.g.
   `sql/migrations/001_add_brands.sql`) and run them against each database.
   For item details, run `sql/migrations/002_add_shopping_list_item_details.sql`
-  on existing databases before deploying the updated app. A freshly loaded
-  template schema already includes the column.
+  on existing databases before deploying the updated app. For the recipe meal
+  time and complexity changes, run
+  `sql/migrations/003_convert_meal_descriptions_to_meal_complexity.sql` against
+  the template and every account database before deploying. For the meal tag
+  descriptions and standard rows, run
+  `sql/migrations/004_replace_meal_tags.sql` against the template and every
+  account database before deploying. A freshly loaded template schema already
+  includes the updated structure.
   (Planned future extensions — brands with required/preferred/cheapest
   levels, price tracking per item/store, unit conversions, richer route
   planning — attach to the existing keys; see the schema comments.)

@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 /**
  * Shared renderer for simple lookup tables (categories, meal tags, people):
- * name column, optional sort_order, add/rename/delete.
+ * name column, optional description/sort_order, add/edit/delete.
  */
 function lookup_crud_page(array $opts): void
 {
@@ -12,6 +12,7 @@ function lookup_crud_page(array $opts): void
     $page     = $opts['page'];
     $title    = $opts['title'];
     $hasSort  = $opts['has_sort'] ?? true;
+    $hasDescription = $opts['has_description'] ?? false;
     $deleteNote = $opts['delete_note'] ?? '';
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -19,18 +20,35 @@ function lookup_crud_page(array $opts): void
         $action = $_POST['action'] ?? '';
         try {
             if ($action === 'add') {
-                $cols = $hasSort ? '(name, sort_order)' : '(name)';
-                $vals = $hasSort ? '(?, ?)' : '(?)';
+                $cols = ['name'];
+                $values = ['?'];
                 $params = [trim($_POST['name'] ?? '')];
-                if ($hasSort) { $params[] = (int)($_POST['sort_order'] ?? 0); }
-                db_exec($db, "INSERT INTO $table $cols VALUES $vals", $params);
+                if ($hasDescription) {
+                    $cols[] = 'description';
+                    $values[] = '?';
+                    $params[] = trim($_POST['description'] ?? '') ?: null;
+                }
+                if ($hasSort) {
+                    $cols[] = 'sort_order';
+                    $values[] = '?';
+                    $params[] = (int)($_POST['sort_order'] ?? 0);
+                }
+                db_exec($db, "INSERT INTO $table (" . implode(', ', $cols) . ')
+                    VALUES (' . implode(', ', $values) . ')', $params);
                 flash('ok', 'Added.');
             } elseif ($action === 'update') {
-                $set = $hasSort ? 'name = ?, sort_order = ?' : 'name = ?';
+                $set = ['name = ?'];
                 $params = [trim($_POST['name'] ?? '')];
-                if ($hasSort) { $params[] = (int)($_POST['sort_order'] ?? 0); }
+                if ($hasDescription) {
+                    $set[] = 'description = ?';
+                    $params[] = trim($_POST['description'] ?? '') ?: null;
+                }
+                if ($hasSort) {
+                    $set[] = 'sort_order = ?';
+                    $params[] = (int)($_POST['sort_order'] ?? 0);
+                }
                 $params[] = (int)$_POST['id'];
-                db_exec($db, "UPDATE $table SET $set WHERE id = ?", $params);
+                db_exec($db, "UPDATE $table SET " . implode(', ', $set) . ' WHERE id = ?', $params);
                 flash('ok', 'Updated.');
             } elseif ($action === 'delete') {
                 db_exec($db, "DELETE FROM $table WHERE id = ?", [(int)$_POST['id']]);
@@ -47,6 +65,7 @@ function lookup_crud_page(array $opts): void
     $order = $hasSort ? 'sort_order, name' : 'name';
     $rows = db_all($db, "SELECT * FROM $table ORDER BY $order");
     $editId = ($_GET['edit'] ?? '') !== '' ? (int)$_GET['edit'] : null;
+    $columnCount = 2 + (int)$hasSort + (int)$hasDescription;
 
     page_header($title, $opts['nav'] ?? '');
     ?>
@@ -56,6 +75,9 @@ function lookup_crud_page(array $opts): void
     <?= csrf_field() ?>
     <input type="hidden" name="action" value="add">
     <div><label>Name</label><input type="text" name="name" required></div>
+    <?php if ($hasDescription): ?>
+      <div><label>Description</label><textarea name="description" maxlength="255" rows="2"></textarea></div>
+    <?php endif; ?>
     <?php if ($hasSort): ?>
       <div><label>Sort order</label><input type="number" name="sort_order" value="0" style="max-width:6rem;"></div>
     <?php endif; ?>
@@ -63,8 +85,8 @@ function lookup_crud_page(array $opts): void
   </form>
 </div>
 
-<table class="grid" style="max-width: 36rem;">
-  <tr><th>Name</th><?php if ($hasSort): ?><th>Sort</th><?php endif; ?><th></th></tr>
+<table class="grid" style="max-width: <?= $hasDescription ? '52rem' : '36rem' ?>;">
+  <tr><th>Name</th><?php if ($hasDescription): ?><th>Description</th><?php endif; ?><?php if ($hasSort): ?><th>Sort</th><?php endif; ?><th></th></tr>
   <?php foreach ($rows as $row): ?>
     <?php if ($editId === (int)$row['id']): ?>
       <tr>
@@ -75,6 +97,9 @@ function lookup_crud_page(array $opts): void
           <input type="hidden" name="id" value="<?= $row['id'] ?>">
           <input type="text" name="name" value="<?= e($row['name']) ?>" required>
         </td>
+        <?php if ($hasDescription): ?>
+          <td><textarea name="description" maxlength="255" rows="2"><?= e($row['description'] ?? '') ?></textarea></td>
+        <?php endif; ?>
         <?php if ($hasSort): ?>
           <td><input type="number" name="sort_order" value="<?= (int)$row['sort_order'] ?>" style="max-width:5rem;"></td>
         <?php endif; ?>
@@ -87,9 +112,10 @@ function lookup_crud_page(array $opts): void
     <?php else: ?>
       <tr>
         <td><?= e($row['name']) ?></td>
+        <?php if ($hasDescription): ?><td><?= e($row['description'] ?? '') ?></td><?php endif; ?>
         <?php if ($hasSort): ?><td><?= (int)$row['sort_order'] ?></td><?php endif; ?>
         <td class="actions">
-          <a class="btn btn-small btn-quiet" href="<?= e(url($page, ['edit' => $row['id']])) ?>">Rename</a>
+          <a class="btn btn-small btn-quiet" href="<?= e(url($page, ['edit' => $row['id']])) ?>"><?= $hasDescription ? 'Edit' : 'Rename' ?></a>
           <form method="post" class="inline-form">
             <?= csrf_field() ?>
             <input type="hidden" name="action" value="delete">
@@ -101,7 +127,7 @@ function lookup_crud_page(array $opts): void
       </tr>
     <?php endif; ?>
   <?php endforeach; ?>
-  <?php if (!$rows): ?><tr><td colspan="3" class="muted">Nothing here yet.</td></tr><?php endif; ?>
+  <?php if (!$rows): ?><tr><td colspan="<?= $columnCount ?>" class="muted">Nothing here yet.</td></tr><?php endif; ?>
 </table>
     <?php
     page_footer();

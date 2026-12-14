@@ -19,7 +19,7 @@ CREATE TABLE settings (
     PRIMARY KEY (setting_key)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Meal times (breakfast/lunch/dinner/snack). `enabled` drives which rows
+-- Meal times (breakfast/lunch/dinner/supper/snack). `enabled` drives which rows
 -- appear in the menu planner for this account.
 CREATE TABLE meal_times (
     id         INT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -38,24 +38,22 @@ CREATE TABLE seasons (
     UNIQUE KEY uq_seasons_name (name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Meal sub-types ("pasta dish", "soup", ...), optionally tied to a meal time.
-CREATE TABLE meal_descriptions (
-    id           INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    meal_time_id INT UNSIGNED NULL,
-    name         VARCHAR(50)  NOT NULL,
-    summary      VARCHAR(255) NULL,
-    sort_order   INT          NOT NULL DEFAULT 0,
+-- Preparation complexity is independent of meal time.
+CREATE TABLE meal_complexity (
+    id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    name        VARCHAR(50)  NOT NULL,
+    description VARCHAR(255) NULL,
+    sort_order  INT          NOT NULL DEFAULT 0,
     PRIMARY KEY (id),
-    KEY ix_meal_descriptions_time (meal_time_id),
-    CONSTRAINT fk_meal_descriptions_time FOREIGN KEY (meal_time_id)
-        REFERENCES meal_times (id) ON DELETE SET NULL
+    UNIQUE KEY uq_meal_complexity_name (name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Account-customizable tags for meals/recipes.
 CREATE TABLE meal_tags (
-    id         INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    name       VARCHAR(50)  NOT NULL,
-    sort_order INT          NOT NULL DEFAULT 0,
+    id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    name        VARCHAR(50)  NOT NULL,
+    description VARCHAR(255) NULL,
+    sort_order  INT          NOT NULL DEFAULT 0,
     PRIMARY KEY (id),
     UNIQUE KEY uq_meal_tags_name (name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -103,18 +101,22 @@ CREATE TABLE recipes (
     id              INT UNSIGNED NOT NULL AUTO_INCREMENT,
     name            VARCHAR(100) NOT NULL,
     season_id       INT UNSIGNED NULL,
-    description_id  INT UNSIGNED NULL,     -- meal sub-type
+    meal_time_id    INT UNSIGNED NOT NULL,
+    complexity_id   INT UNSIGNED NULL,
     lunch_leftovers TINYINT(1)   NOT NULL DEFAULT 0,
     notes           TEXT         NULL,
     active          TINYINT(1)   NOT NULL DEFAULT 1,
     PRIMARY KEY (id),
     UNIQUE KEY uq_recipes_name (name),
     KEY ix_recipes_season (season_id),
-    KEY ix_recipes_description (description_id),
+    KEY ix_recipes_meal_time (meal_time_id),
+    KEY ix_recipes_complexity (complexity_id),
     CONSTRAINT fk_recipes_season FOREIGN KEY (season_id)
         REFERENCES seasons (id) ON DELETE SET NULL,
-    CONSTRAINT fk_recipes_description FOREIGN KEY (description_id)
-        REFERENCES meal_descriptions (id) ON DELETE SET NULL
+    CONSTRAINT fk_recipes_meal_time FOREIGN KEY (meal_time_id)
+        REFERENCES meal_times (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_recipes_complexity FOREIGN KEY (complexity_id)
+        REFERENCES meal_complexity (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE recipe_tags (
