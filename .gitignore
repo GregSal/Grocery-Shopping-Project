@@ -13,3 +13,4 @@ config.local.php
 .vscode/
 *~
 .DS_Store
+ReferenceMaterial/
