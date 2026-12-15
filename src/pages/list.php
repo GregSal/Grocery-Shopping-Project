@@ -5,11 +5,15 @@ require __DIR__ . '/../menu_lib.php';
 
 $db = account_db();
 $showAll = ($_GET['show_all'] ?? '') === '1';
+$showNeedIt = ($_GET['show_need_it'] ?? '1') === '1';
+$showHaveIt = ($_GET['show_have_it'] ?? '1') === '1';
 $listParams = array_filter([
     'start' => $_GET['start'] ?? null,
     'days' => $_GET['days'] ?? null,
     'show_all' => $showAll ? '1' : null,
-]);
+    'show_need_it' => $showNeedIt ? '1' : '0',
+    'show_have_it' => $showHaveIt ? '1' : '0',
+], static fn($value) => $value !== null);
 
 /** The newest list that isn't done, or null. */
 function open_list(PDO $db): ?array
@@ -172,9 +176,6 @@ if ($list !== null) {
 
         foreach ($lines as $line) {
             $itemId = (int)$line['item_id'];
-            if (($onList[$itemId]['state'] ?? null) === 'skipped') {
-                continue;
-            }
             $timesUsed = count($recipeUses[(int)$line['recipe_id']]);
             if (!isset($suggestions[$itemId])) {
                 $suggestions[$itemId] = [
@@ -206,12 +207,11 @@ if ($list !== null) {
     // ---- Keep-in-stock staples, or the full item catalog. ----
     foreach (db_all($db,
         'SELECT id, name, default_qty, default_unit, qty_text, stocked FROM items'
-        . ($showAll ? '' : ' WHERE stocked = 1 AND active = 1')
-        . ' ORDER BY name') as $row) {
+        . ($showAll ? '' : " WHERE (stocked = 1 AND active = 1)
+            OR EXISTS (SELECT 1 FROM shopping_list_items sli
+                       WHERE sli.item_id = items.id AND sli.list_id = ?)")
+        . ' ORDER BY name', $showAll ? [] : [(int)$list['id']]) as $row) {
         $itemId = (int)$row['id'];
-        if (($onList[$itemId]['state'] ?? null) === 'skipped') {
-            continue;
-        }
         if (!isset($suggestions[$itemId])) {
             $suggestions[$itemId] = [
                 'item_id'   => $itemId,
@@ -236,6 +236,16 @@ if ($list !== null) {
              FROM items i LEFT JOIN categories c ON c.id = i.category_id
              WHERE i.id IN ($ph)
              ORDER BY c.sort_order IS NULL, c.sort_order, c.name, i.name", $itemIds) as $row) {
+            $suggestion = $suggestions[(int)$row['id']];
+            $line = $onList[(int)$row['id']] ?? null;
+            $state = match ($line['state'] ?? null) {
+                'needed', 'in_cart' => 'needed',
+                'skipped' => 'have-it',
+                default => 'unselected',
+            };
+            if (!$showAll && (($state === 'needed' && !$showNeedIt) || ($state === 'have-it' && !$showHaveIt))) {
+                continue;
+            }
             $categoryId = $row['category_id'] ?? 'uncategorized';
             if (!isset($suggestionGroups[$categoryId])) {
                 $suggestionGroups[$categoryId] = [
@@ -243,11 +253,9 @@ if ($list !== null) {
                     'items' => [],
                 ];
             }
-            $suggestion = $suggestions[(int)$row['id']];
             $suggestion['stocked'] = (bool)$row['stocked'];
-            $line = $onList[(int)$row['id']] ?? null;
-            $suggestion['list_line'] = $line !== null && in_array($line['state'], ['needed', 'in_cart'], true)
-                ? $line : null;
+            $suggestion['state'] = $state;
+            $suggestion['list_line'] = $line;
             $suggestionGroups[$categoryId]['items'][] = $suggestion;
         }
     }
@@ -307,15 +315,21 @@ if ($list === null): ?>
         <?php endforeach; ?>
       </select>
     </div>
-    <div>
+    <fieldset class="suggestion-show">
+      <legend>Show</legend>
       <label><input type="checkbox" name="show_all" value="1" <?= $showAll ? 'checked' : '' ?>> Show all items</label>
-    </div>
+      <input type="hidden" name="show_need_it" value="0">
+      <label><input type="checkbox" name="show_need_it" value="1" <?= $showNeedIt ? 'checked' : '' ?>> Show Need It</label>
+      <input type="hidden" name="show_have_it" value="0">
+      <label><input type="checkbox" name="show_have_it" value="1" <?= $showHaveIt ? 'checked' : '' ?>> Show Have It</label>
+    </fieldset>
   </form>
   <p class="small muted">The menu and keep-in-stock staples only <em>suggest</em> — nothing is added until you choose.
-     Editing details marks an item as needed. “Have it” hides the item for this list.</p>
+     Editing details marks an item as needed. Use Show to hide needed items or items you already have.
+     Show all items overrides the other Show choices and includes the full catalog.</p>
 
-  <?php if (!$suggestions): ?>
-    <p class="muted">No suggestions for this period.</p>
+  <?php if (!$suggestionGroups): ?>
+    <p class="muted">No suggestions match the Show choices for this period.</p>
   <?php else: ?>
     <div class="suggestion-column-heading"><span>Keep In Stock</span></div>
   <?php endif; ?>
@@ -323,7 +337,7 @@ if ($list === null): ?>
   <?php foreach ($suggestionGroups as $group): ?>
     <h3><?= e($group['name']) ?></h3>
     <?php foreach ($group['items'] as $s): ?>
-    <div class="suggestion <?= $s['list_line'] !== null ? 'suggestion-needed' : '' ?>">
+    <div class="suggestion suggestion-<?= e($s['state']) ?><?= !$s['stocked'] ? ' suggestion-not-stocked' : '' ?>">
       <form method="post" class="suggestion-main" data-suggestion>
         <?= csrf_field() ?>
         <input type="hidden" name="item_id" value="<?= $s['item_id'] ?>">
@@ -333,7 +347,14 @@ if ($list === null): ?>
         <div class="what">
           <strong><?= e($s['item_name']) ?></strong>
           <?php if ($s['qty'] !== ''): ?> — <?= e($s['qty']) ?><?php endif; ?>
-          <?php if ($s['list_line'] !== null): ?><span class="tag-chip">Needed</span><?php endif; ?>
+          <?php if ($s['state'] === 'needed'): ?>
+            <span class="tag-chip">Needed</span>
+          <?php elseif ($s['state'] === 'have-it'): ?>
+            <span class="tag-chip">Have It</span>
+          <?php else: ?>
+            <span class="tag-chip">Unselected</span>
+          <?php endif; ?>
+          <?php if (!$s['stocked']): ?><span class="suggestion-not-stocked-label">Not kept in stock</span><?php endif; ?>
           <?php if ($s['recipes']): ?>
             <div class="from">for <?= e(implode(', ', array_keys($s['recipes']))) ?></div>
           <?php endif; ?>

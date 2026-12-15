@@ -9,8 +9,12 @@ A PHP + MariaDB web app for household grocery management:
    you accept ("need it") or dismiss ("have it at home") each suggestion and
    add anything else manually. Menu ingredients and keep-in-stock staples
    appear together, grouped by category sort order and alphabetized within
-   each category. "Show all items" also displays the rest of the catalog,
-   including inactive items; items marked "Have it" remain hidden. The
+   each category. The "Show" frame has "Show Need It" and "Show Have It"
+   checked by default; uncheck either to hide those suggestions.
+   "Show all items" overrides these choices and displays the full catalog,
+   including inactive items and both needed and have-it selections.
+   Needed, have-it, and unselected suggestions have distinct colors and labels;
+   items not kept in stock also have an amber dashed border and label. The
    subtext lists the meals and/or "Keep In stock".
    Selecting "Need it" keeps a suggestion visible and marks it as needed.
    Entering details such as an amount, brand, or "cherry" also marks it
