@@ -182,8 +182,13 @@ apache/            local Apache alias snippet
   the template and every account database before deploying. For the meal tag
   descriptions and standard rows, run
   `sql/migrations/004_replace_meal_tags.sql` against the template and every
-  account database before deploying. A freshly loaded template schema already
-  includes the updated structure.
+  account database before deploying. For recipe ingredient descriptions, run
+  `sql/migrations/005_recipe_item_descriptions.sql` against the template and
+  every account database before deploying. For the separate item and recipe
+  details fields and shopping-list quantity consolidation, run
+  `sql/migrations/006_item_details_and_shopping_quantities.sql` against the
+  template and every account database after migration 005 and before deploying.
+  A freshly loaded template schema already includes the updated structure.
   (Planned future extensions — brands with required/preferred/cheapest
   levels, price tracking per item/store, unit conversions, richer route
   planning — attach to the existing keys; see the schema comments.)

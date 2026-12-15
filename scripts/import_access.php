@@ -242,7 +242,7 @@ foreach (mdb_rows($file, 'Food Item') as $row) {
     if ($name === null || isset($itemIdByName[norm($name)])) { continue; }
     [$qty, $unit] = parse_qty(val($row, 'Quantity'));
     db_exec($db,
-        'INSERT INTO items (name, category_id, default_qty, default_unit, qty_text, active, stocked) VALUES (?, ?, ?, ?, ?, 1, ?)',
+        'INSERT INTO items (name, category_id, default_qty, default_unit, details, active, stocked) VALUES (?, ?, ?, ?, ?, 1, ?)',
         [
             $name,
             $catIdByName[norm(val($row, 'Category') ?? '')] ?? null,
@@ -337,10 +337,10 @@ foreach (mdb_rows($file, 'Ingredients') as $row) {
         $itemIdByName[norm($itemName)] = (int)$db->lastInsertId();
         $createdItems++;
     }
-    [$qty, $unit] = parse_qty(val($row, 'Quantity'));
+    $details = val($row, 'Quantity');
     db_exec($db,
-        'INSERT INTO recipe_items (recipe_id, item_id, qty, unit, qty_text) VALUES (?, ?, ?, ?, ?)',
-        [$recipeId, $itemIdByName[norm($itemName)], $qty, $unit, $qty === null ? val($row, 'Quantity') : null]);
+        'INSERT INTO recipe_items (recipe_id, item_id, details) VALUES (?, ?, ?)',
+        [$recipeId, $itemIdByName[norm($itemName)], $details]);
     $ingredients++;
 }
 echo "recipe_items: $ingredients (items created from ingredients: $createdItems)\n";

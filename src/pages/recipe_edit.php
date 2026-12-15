@@ -57,10 +57,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
             if ($itemId !== null) {
-                [$qty, $unit] = parse_qty($_POST['qty'] ?? '');
+                $details = $_POST['details'] ?? '';
+                if (!is_string($details) || mb_strlen($details, 'UTF-8') > 255) {
+                    flash('error', 'Ingredient details must be 255 characters or fewer.');
+                    redirect('recipe', ['id' => $id]);
+                }
+                $details = trim($details);
                 db_exec($db,
-                    'INSERT INTO recipe_items (recipe_id, item_id, qty, unit, qty_text) VALUES (?, ?, ?, ?, ?)',
-                    [$id, $itemId, $qty, $unit, $qty === null ? (trim($_POST['qty'] ?? '') ?: null) : null]);
+                    'INSERT INTO recipe_items (recipe_id, item_id, details) VALUES (?, ?, ?)',
+                    [$id, $itemId, $details !== '' ? $details : null]);
                 flash('ok', 'Ingredient added.');
             } else {
                 flash('error', 'Pick an item or type a new item name.');
@@ -177,11 +182,10 @@ page_header('Recipe: ' . $recipe['name'], 'recipes');
 <div class="card">
   <h2>Ingredients</h2>
   <table class="grid" style="max-width: 36rem;">
-    <tr><th>Item</th><th>Quantity</th><th></th></tr>
+    <tr><th>Ingredient</th><th></th></tr>
     <?php foreach ($lines as $line): ?>
       <tr>
-        <td><?= e($line['item_name']) ?></td>
-        <td><?= e(format_qty($line['qty'] !== null ? (float)$line['qty'] : null, $line['unit'], $line['qty_text'])) ?></td>
+        <td><?= e($line['item_name']) ?><?= $line['details'] !== null && $line['details'] !== '' ? ', ' . e($line['details']) : '' ?></td>
         <td>
           <form method="post" class="inline-form">
             <?= csrf_field() ?>
@@ -192,7 +196,7 @@ page_header('Recipe: ' . $recipe['name'], 'recipes');
         </td>
       </tr>
     <?php endforeach; ?>
-    <?php if (!$lines): ?><tr><td colspan="3" class="muted">No ingredients yet.</td></tr><?php endif; ?>
+    <?php if (!$lines): ?><tr><td colspan="2" class="muted">No ingredients yet.</td></tr><?php endif; ?>
   </table>
 
   <h2>Add ingredient</h2>
@@ -213,8 +217,8 @@ page_header('Recipe: ' . $recipe['name'], 'recipes');
       <input type="text" name="new_item" placeholder="e.g. Basil">
     </div>
     <div>
-      <label>Quantity</label>
-      <input type="text" name="qty" placeholder="e.g. 2 cups" style="max-width: 8rem;">
+      <label>Details</label>
+      <input type="text" name="details" maxlength="255" placeholder="e.g. 2 cups, finely chopped" style="max-width: 16rem;">
     </div>
     <div><button type="submit">Add</button></div>
   </form>

@@ -3,8 +3,8 @@
 -- from it (schema + rows). Keep it loadable into an empty database.
 --
 -- Design conventions (see plan): surrogate INT PKs everywhere, lookup tables
--- instead of enums where growth is plausible, qty/unit split into separate
--- columns with a raw-text fallback, nullable FKs for optional relationships.
+-- instead of enums where growth is plausible, item default quantities split
+-- into quantity/unit fields, nullable FKs for optional relationships.
 -- Future extensions (brands, prices, units, finer routing) attach to these
 -- keys without reshaping existing tables.
 
@@ -85,7 +85,7 @@ CREATE TABLE items (
     category_id  INT UNSIGNED  NULL,
     default_qty  DECIMAL(10,3) NULL,
     default_unit VARCHAR(30)   NULL,
-    qty_text     VARCHAR(80)   NULL,     -- raw quantity text when unparseable
+    details      VARCHAR(255)  NULL,
     active       TINYINT(1)    NOT NULL DEFAULT 1,
     stocked      TINYINT(1)    NOT NULL DEFAULT 0,  -- keep-in-stock staple: suggested on every list
     PRIMARY KEY (id),
@@ -141,15 +141,12 @@ CREATE TABLE recipe_cooks (
         REFERENCES people (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Ingredient lines. qty/unit split for future unit conversion; qty_text
--- preserves the original free-form quantity when it could not be parsed.
+-- Ingredient lines keep recipe-specific details as entered by the user.
 CREATE TABLE recipe_items (
-    id        INT UNSIGNED  NOT NULL AUTO_INCREMENT,
-    recipe_id INT UNSIGNED  NOT NULL,
-    item_id   INT UNSIGNED  NOT NULL,
-    qty       DECIMAL(10,3) NULL,
-    unit      VARCHAR(30)   NULL,
-    qty_text  VARCHAR(80)   NULL,
+    id          INT UNSIGNED  NOT NULL AUTO_INCREMENT,
+    recipe_id   INT UNSIGNED  NOT NULL,
+    item_id     INT UNSIGNED  NOT NULL,
+    details     VARCHAR(255)  NULL,
     PRIMARY KEY (id),
     KEY ix_recipe_items_recipe (recipe_id),
     KEY ix_recipe_items_item (item_id),
@@ -265,9 +262,7 @@ CREATE TABLE shopping_list_items (
     list_id   INT UNSIGNED  NOT NULL,
     item_id   INT UNSIGNED  NULL,          -- null for ad-hoc text lines
     name_text VARCHAR(100)  NULL,          -- ad-hoc name when item_id is null
-    qty       DECIMAL(10,3) NULL,
-    unit      VARCHAR(30)   NULL,
-    qty_text  VARCHAR(80)   NULL,
+    qty_text  TEXT          NULL,          -- display quantity/unit text or manual entry
     details   VARCHAR(255)  NULL,          -- list-specific amount, brand or other details
     source    VARCHAR(10)   NOT NULL DEFAULT 'manual',
     state     VARCHAR(10)   NOT NULL DEFAULT 'needed',

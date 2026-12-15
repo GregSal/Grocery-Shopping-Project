@@ -7,36 +7,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_verify();
     $action = $_POST['action'] ?? '';
     try {
-        if ($action === 'add') {
-            [$qty, $unit] = parse_qty($_POST['qty'] ?? '');
-            db_exec($db,
-                'INSERT INTO items (name, category_id, default_qty, default_unit, qty_text, active, stocked)
-                 VALUES (?, ?, ?, ?, ?, 1, ?)',
-                [
-                    trim($_POST['name'] ?? ''),
-                    ($_POST['category_id'] ?? '') !== '' ? (int)$_POST['category_id'] : null,
-                    $qty,
-                    $unit,
-                    $qty === null ? (trim($_POST['qty'] ?? '') ?: null) : null,
-                    isset($_POST['stocked']) ? 1 : 0,
-                ]);
-            flash('ok', 'Item added.');
-        } elseif ($action === 'update') {
-            [$qty, $unit] = parse_qty($_POST['qty'] ?? '');
-            db_exec($db,
-                'UPDATE items SET name = ?, category_id = ?, default_qty = ?, default_unit = ?, qty_text = ?, active = ?, stocked = ?
-                 WHERE id = ?',
-                [
-                    trim($_POST['name'] ?? ''),
-                    ($_POST['category_id'] ?? '') !== '' ? (int)$_POST['category_id'] : null,
-                    $qty,
-                    $unit,
-                    $qty === null ? (trim($_POST['qty'] ?? '') ?: null) : null,
-                    isset($_POST['active']) ? 1 : 0,
-                    isset($_POST['stocked']) ? 1 : 0,
-                    (int)$_POST['id'],
-                ]);
-            flash('ok', 'Item updated.');
+        if ($action === 'add' || $action === 'update') {
+            $qtyInput = $_POST['default_qty'] ?? '';
+            $unitInput = $_POST['default_unit'] ?? '';
+            $detailsInput = $_POST['details'] ?? '';
+            if (!is_string($qtyInput) || !is_string($unitInput) || !is_string($detailsInput)) {
+                flash('error', 'Invalid default quantity, unit, or details.');
+                redirect('items');
+            }
+            $qty = trim($qtyInput);
+            $unit = trim($unitInput);
+            $details = trim($detailsInput);
+            if ($qty !== '' && !preg_match('/^\d{1,7}(?:\.\d{1,3})?$/', $qty)) {
+                flash('error', 'Default quantity must be a non-negative number with up to 3 decimal places.');
+                redirect('items');
+            }
+            if (mb_strlen($unit, 'UTF-8') > 30 || mb_strlen($details, 'UTF-8') > 255) {
+                flash('error', 'Unit must be 30 characters or fewer and details must be 255 characters or fewer.');
+                redirect('items');
+            }
+            $values = [
+                trim($_POST['name'] ?? ''),
+                ($_POST['category_id'] ?? '') !== '' ? (int)$_POST['category_id'] : null,
+                $qty === '' ? null : $qty,
+                $unit === '' ? null : $unit,
+                $details === '' ? null : $details,
+            ];
+            if ($action === 'add') {
+                db_exec($db,
+                    'INSERT INTO items (name, category_id, default_qty, default_unit, details, active, stocked)
+                     VALUES (?, ?, ?, ?, ?, 1, ?)',
+                    [...$values, isset($_POST['stocked']) ? 1 : 0]);
+                flash('ok', 'Item added.');
+            } else {
+                db_exec($db,
+                    'UPDATE items SET name = ?, category_id = ?, default_qty = ?, default_unit = ?, details = ?, active = ?, stocked = ?
+                     WHERE id = ?',
+                    [...$values, isset($_POST['active']) ? 1 : 0, isset($_POST['stocked']) ? 1 : 0, (int)$_POST['id']]);
+                flash('ok', 'Item updated.');
+            }
         } elseif ($action === 'delete') {
             db_exec($db, 'DELETE FROM items WHERE id = ?', [(int)$_POST['id']]);
             flash('ok', 'Item deleted.');
@@ -104,8 +113,16 @@ page_header('Grocery items', 'items');
       </select>
     </div>
     <div>
-      <label>Default qty <span class="muted small">(e.g. "2 L")</span></label>
-      <input type="text" name="qty">
+      <label>Default quantity</label>
+      <input type="number" name="default_qty" min="0" max="9999999.999" step="0.001">
+    </div>
+    <div>
+      <label>Default unit</label>
+      <input type="text" name="default_unit" maxlength="30">
+    </div>
+    <div>
+      <label>Details</label>
+      <input type="text" name="details" maxlength="255">
     </div>
     <div>
       <label style="font-weight: normal;"><input type="checkbox" name="stocked"> keep stocked <span class="muted small">(suggest on every list)</span></label>
@@ -115,7 +132,7 @@ page_header('Grocery items', 'items');
 </div>
 
 <table class="grid">
-  <tr><th>Item</th><th>Category</th><th>Default qty</th><th>Stocked</th><th>Active</th><th></th></tr>
+  <tr><th>Item</th><th>Category</th><th>Default quantity</th><th>Unit</th><th>Details</th><th>Stocked</th><th>Active</th><th></th></tr>
   <?php foreach ($items as $i): ?>
     <?php if ($editId === (int)$i['id']): ?>
       <tr>
@@ -134,7 +151,9 @@ page_header('Grocery items', 'items');
             <?php endforeach; ?>
           </select>
         </td>
-        <td><input type="text" name="qty" value="<?= e(format_qty($i['default_qty'] !== null ? (float)$i['default_qty'] : null, $i['default_unit'], $i['qty_text'])) ?>" style="max-width: 8rem;"></td>
+        <td><input type="number" name="default_qty" min="0" max="9999999.999" step="0.001" value="<?= e($i['default_qty'] !== null ? (string)$i['default_qty'] : '') ?>" style="max-width: 8rem;"></td>
+        <td><input type="text" name="default_unit" maxlength="30" value="<?= e($i['default_unit'] ?? '') ?>" style="max-width: 8rem;"></td>
+        <td><input type="text" name="details" maxlength="255" value="<?= e($i['details'] ?? '') ?>"></td>
         <td><input type="checkbox" name="stocked" <?= $i['stocked'] ? 'checked' : '' ?>></td>
         <td><input type="checkbox" name="active" <?= $i['active'] ? 'checked' : '' ?>></td>
         <td class="actions">
@@ -147,7 +166,9 @@ page_header('Grocery items', 'items');
       <tr>
         <td><?= e($i['name']) ?></td>
         <td><?= e($i['category_name'] ?? '—') ?></td>
-        <td><?= e(format_qty($i['default_qty'] !== null ? (float)$i['default_qty'] : null, $i['default_unit'], $i['qty_text'])) ?></td>
+        <td><?= e(format_default_qty($i['default_qty'] !== null ? (float)$i['default_qty'] : null, null)) ?></td>
+        <td><?= e($i['default_unit'] ?? '') ?></td>
+        <td><?= e($i['details'] ?? '') ?></td>
         <td><?= $i['stocked'] ? 'yes' : '<span class="muted">—</span>' ?></td>
         <td><?= $i['active'] ? 'yes' : '<span class="muted">no</span>' ?></td>
         <td class="actions">
@@ -162,7 +183,7 @@ page_header('Grocery items', 'items');
       </tr>
     <?php endif; ?>
   <?php endforeach; ?>
-  <?php if (!$items): ?><tr><td colspan="6" class="muted">No items yet.</td></tr><?php endif; ?>
+  <?php if (!$items): ?><tr><td colspan="8" class="muted">No items yet.</td></tr><?php endif; ?>
 </table>
 <?php
 page_footer();

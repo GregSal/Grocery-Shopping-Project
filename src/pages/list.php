@@ -39,9 +39,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $listId = (int)$list['id'];
         if ($action === 'accept' || $action === 'dismiss') {
             $itemId = (int)$_POST['item_id'];
-            [$qty, $unit] = parse_qty($_POST['qty'] ?? '');
             $recipeId = ($_POST['recipe_id'] ?? '') !== '' ? (int)$_POST['recipe_id'] : null;
             $source = in_array($_POST['source'] ?? '', ['menu', 'stocked', 'manual'], true) ? $_POST['source'] : 'menu';
+            $item = db_row($db, 'SELECT default_qty, default_unit FROM items WHERE id = ?', [$itemId]);
+            if ($item === null) {
+                flash('error', 'Item not found.');
+                redirect('list', $listParams);
+            }
+            $qtyText = format_default_qty(
+                $item['default_qty'] !== null ? (float)$item['default_qty'] : null,
+                $item['default_unit']
+            );
             $details = $_POST['details'] ?? '';
             if (!is_string($details) || mb_strlen($details, 'UTF-8') > 255) {
                 flash('error', 'Details must be 255 characters or fewer.');
@@ -54,11 +62,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 [$listId, $itemId]);
             if ($existing === null) {
                 db_exec($db,
-                    'INSERT INTO shopping_list_items (list_id, item_id, qty, unit, qty_text, details, source, state, recipe_id)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                    'INSERT INTO shopping_list_items (list_id, item_id, qty_text, details, source, state, recipe_id)
+                     VALUES (?, ?, ?, ?, ?, ?, ?)',
                     [
-                        $listId, $itemId, $qty, $unit,
-                        $qty === null ? (trim($_POST['qty'] ?? '') ?: null) : null,
+                        $listId, $itemId, $qtyText === '' ? null : $qtyText,
                         $details === '' ? null : $details,
                         $source,
                         $action === 'accept' ? 'needed' : 'skipped',
@@ -78,16 +85,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     db_exec($db, 'INSERT INTO items (name, active) VALUES (?, 1)', [$name]);
                     $itemId = (int)$db->lastInsertId();
                 }
-                [$qty, $unit] = parse_qty($_POST['qty'] ?? '');
+                $qtyText = trim($_POST['qty'] ?? '');
                 db_exec($db,
-                    "INSERT INTO shopping_list_items (list_id, item_id, name_text, qty, unit, qty_text, source, state)
-                     VALUES (?, ?, ?, ?, ?, ?, 'manual', 'needed')",
+                    "INSERT INTO shopping_list_items (list_id, item_id, name_text, qty_text, source, state)
+                     VALUES (?, ?, ?, ?, 'manual', 'needed')",
                     [
                         $listId,
                         $itemId !== null ? (int)$itemId : null,
                         $itemId === null ? $name : null,
-                        $qty, $unit,
-                        $qty === null ? (trim($_POST['qty'] ?? '') ?: null) : null,
+                        $qtyText === '' ? null : $qtyText,
                     ]);
                 flash('ok', 'Added to the list.');
             }
@@ -167,7 +173,7 @@ if ($list !== null) {
         $recipeIds = array_keys($recipeUses);
         $ph = rtrim(str_repeat('?,', count($recipeIds)), ',');
         $lines = db_all($db,
-            "SELECT ri.item_id, ri.qty, ri.unit, ri.qty_text, ri.recipe_id,
+            "SELECT ri.item_id, ri.details, ri.recipe_id,
                     i.name AS item_name, r.name AS recipe_name
              FROM recipe_items ri
              JOIN items i ON i.id = ri.item_id
@@ -181,32 +187,30 @@ if ($list !== null) {
                 $suggestions[$itemId] = [
                     'item_id'   => $itemId,
                     'item_name' => $line['item_name'],
-                    'qty_by_unit' => [],   // unit => summed qty
-                    'texts'     => [],     // unparseable quantity texts
+                    'recipe_details' => [],
                     'recipes'   => [],
                     'recipe_id' => (int)$line['recipe_id'],
                     'source'    => 'menu',
                 ];
             }
             $s = &$suggestions[$itemId];
-            if ($line['qty'] !== null) {
-                $unit = (string)$line['unit'];
-                $s['qty_by_unit'][$unit] = ($s['qty_by_unit'][$unit] ?? 0.0) + (float)$line['qty'] * $timesUsed;
-            } elseif ($line['qty_text'] !== null && $line['qty_text'] !== '') {
-                $s['texts'][] = $line['qty_text'] . ($timesUsed > 1 ? ' ×' . $timesUsed : '');
+            if ($line['details'] !== null && $line['details'] !== '') {
+                for ($use = 0; $use < $timesUsed; $use++) {
+                    $s['recipe_details'][] = $line['details'];
+                }
             }
             $s['recipes'][$line['recipe_name']] = true;
             unset($s);
         }
         foreach ($suggestions as &$s) {
-            $s['qty'] = suggestion_qty($s);
+            $s['recipe_details'] = implode(' + ', $s['recipe_details']);
         }
         unset($s);
     }
 
     // ---- Keep-in-stock staples, or the full item catalog. ----
     foreach (db_all($db,
-        'SELECT id, name, default_qty, default_unit, qty_text, stocked FROM items'
+        'SELECT id, name, default_qty, default_unit, details, stocked FROM items'
         . ($showAll ? '' : " WHERE (stocked = 1 AND active = 1)
             OR EXISTS (SELECT 1 FROM shopping_list_items sli
                        WHERE sli.item_id = items.id AND sli.list_id = ?)")
@@ -216,8 +220,10 @@ if ($list !== null) {
             $suggestions[$itemId] = [
                 'item_id'   => $itemId,
                 'item_name' => $row['name'],
-                'qty'      => format_qty($row['default_qty'] !== null ? (float)$row['default_qty'] : null,
-                    $row['default_unit'], $row['qty_text']),
+                'qty'      => format_default_qty($row['default_qty'] !== null ? (float)$row['default_qty'] : null,
+                    $row['default_unit']),
+                'recipe_details' => '',
+                'item_details' => $row['details'],
                 'recipes'  => [],
                 'recipe_id' => null,
                 'source'   => $row['stocked'] ? 'stocked' : 'manual',
@@ -232,11 +238,17 @@ if ($list !== null) {
         $itemIds = array_keys($suggestions);
         $ph = rtrim(str_repeat('?,', count($itemIds)), ',');
         foreach (db_all($db,
-            "SELECT i.id, i.stocked, c.id AS category_id, c.name AS category_name
+            "SELECT i.id, i.stocked, i.default_qty, i.default_unit, i.details,
+                    c.id AS category_id, c.name AS category_name
              FROM items i LEFT JOIN categories c ON c.id = i.category_id
              WHERE i.id IN ($ph)
              ORDER BY c.sort_order IS NULL, c.sort_order, c.name, i.name", $itemIds) as $row) {
             $suggestion = $suggestions[(int)$row['id']];
+            $suggestion['qty'] = format_default_qty(
+                $row['default_qty'] !== null ? (float)$row['default_qty'] : null,
+                $row['default_unit']
+            );
+            $suggestion['item_details'] = $row['details'];
             $line = $onList[(int)$row['id']] ?? null;
             $state = match ($line['state'] ?? null) {
                 'needed', 'in_cart' => 'needed',
@@ -259,19 +271,6 @@ if ($list !== null) {
             $suggestionGroups[$categoryId]['items'][] = $suggestion;
         }
     }
-}
-
-/** Human-readable aggregated quantity for a suggestion. */
-function suggestion_qty(array $s): string
-{
-    $parts = [];
-    foreach ($s['qty_by_unit'] as $unit => $qty) {
-        $parts[] = format_qty($qty, $unit !== '' ? $unit : null, null);
-    }
-    foreach ($s['texts'] as $t) {
-        $parts[] = $t;
-    }
-    return implode(' + ', $parts);
 }
 
 $listLines = $list === null ? [] : db_all($db,
@@ -343,10 +342,10 @@ if ($list === null): ?>
         <input type="hidden" name="item_id" value="<?= $s['item_id'] ?>">
         <input type="hidden" name="recipe_id" value="<?= $s['recipe_id'] ?? '' ?>">
         <input type="hidden" name="source" value="<?= e($s['source']) ?>">
-        <input type="hidden" name="qty" value="<?= e($s['qty']) ?>">
         <div class="what">
           <strong><?= e($s['item_name']) ?></strong>
           <?php if ($s['qty'] !== ''): ?> — <?= e($s['qty']) ?><?php endif; ?>
+          <?php if ($s['recipe_details'] !== ''): ?> — <?= e($s['recipe_details']) ?><?php endif; ?>
           <?php if ($s['state'] === 'needed'): ?>
             <span class="tag-chip">Needed</span>
           <?php elseif ($s['state'] === 'have-it'): ?>
@@ -360,7 +359,7 @@ if ($list === null): ?>
           <?php endif; ?>
         </div>
         <input type="text" name="details" class="suggestion-details" size="25" maxlength="255"
-               value="<?= e($s['list_line']['details'] ?? '') ?>"
+               value="<?= e($s['list_line']['details'] ?? $s['item_details']) ?>"
                aria-label="Details for <?= e($s['item_name']) ?>" placeholder="Amount, brand, or specifics">
         <button type="submit" name="action" value="accept" class="btn-small" data-need-it>Need it</button>
         <button type="submit" name="action" value="dismiss" class="btn-small btn-quiet">Have it</button>
@@ -418,7 +417,7 @@ if ($list === null): ?>
     <?php foreach ($needed as $line): ?>
       <tr>
         <td><?= e($line['item_name'] ?? $line['name_text']) ?><?= $line['state'] === 'in_cart' ? ' <span class="tag-chip">in cart</span>' : '' ?></td>
-        <td><?= e(format_qty($line['qty'] !== null ? (float)$line['qty'] : null, $line['unit'], $line['qty_text'])) ?></td>
+        <td><?= e($line['qty_text'] ?? '') ?></td>
         <td>
           <form method="post" class="form-row">
             <?= csrf_field() ?>

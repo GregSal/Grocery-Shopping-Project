@@ -41,7 +41,7 @@ $store = $storeId !== null
 $sections = [];
 if ($list !== null && $store !== null) {
     $rows = db_all($db,
-        'SELECT sli.id, sli.state, sli.qty, sli.unit, sli.qty_text, sli.details,
+        'SELECT sli.id, sli.state, sli.qty_text, sli.details,
                 COALESCE(i.name, sli.name_text) AS display_name,
                 ss.name AS section_name, ss.sort_order AS section_order
          FROM shopping_list_items sli
@@ -99,7 +99,7 @@ if ($list === null): ?>
               <span class="shop-details"><?= e($row['details']) ?></span>
             <?php endif; ?>
           </span>
-          <span class="qty"><?= e(format_qty($row['qty'] !== null ? (float)$row['qty'] : null, $row['unit'], $row['qty_text'])) ?></span>
+          <span class="qty"><?= e($row['qty_text'] ?? '') ?></span>
         </label>
       <?php endforeach; ?>
     </div>

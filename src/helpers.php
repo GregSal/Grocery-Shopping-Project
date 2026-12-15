@@ -98,3 +98,12 @@ function format_qty(?float $qty, ?string $unit, ?string $raw): string
     }
     return (string)$raw;
 }
+
+function format_default_qty(?float $qty, ?string $unit): string
+{
+    if ($qty === null) {
+        return trim((string)$unit);
+    }
+    $num = rtrim(rtrim(number_format($qty, 3, '.', ''), '0'), '.');
+    return trim($num . ' ' . (string)$unit);
+}
