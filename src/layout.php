@@ -49,7 +49,7 @@ function page_footer(): void
 {
     ?>
 </main>
-<script src="<?= e(rtrim(config()['base_url'], '/')) ?>/assets/js/app.js"></script>
+<script src="<?= e(rtrim(config()['base_url'], '/')) ?>/assets/js/app.js?v=<?= (int)filemtime(__DIR__ . '/../public/assets/js/app.js') ?>"></script>
 </body>
 </html>
 <?php

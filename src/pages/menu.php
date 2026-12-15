@@ -84,7 +84,75 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $allMealTimes = db_all($db, 'SELECT * FROM meal_times ORDER BY sort_order, name');
 $mealTimes    = array_values(array_filter($allMealTimes, fn($mt) => (int)$mt['enabled'] === 1));
-$recipes      = db_all($db, 'SELECT id, name, meal_time_id, lunch_leftovers FROM recipes WHERE active = 1 ORDER BY name');
+$recipes      = db_all($db,
+    'SELECT id, name, meal_time_id, lunch_leftovers, season_id, complexity_id
+     FROM recipes WHERE active = 1 ORDER BY name');
+$filterTags        = db_all($db, 'SELECT id, name FROM meal_tags ORDER BY sort_order, name');
+$filterComplexity  = db_all($db, 'SELECT id, name FROM meal_complexity ORDER BY sort_order, name');
+$filterCooks       = db_all($db, 'SELECT id, name FROM people ORDER BY name');
+$filterSeasons     = db_all($db, 'SELECT id, name FROM seasons ORDER BY name');
+$readFilterIds = static function (string $key, array $options): array {
+    $values = $_GET[$key] ?? [];
+    if (!is_array($values)) {
+        return [];
+    }
+
+    $allowed = array_fill_keys(array_map('intval', array_column($options, 'id')), true);
+    $selected = [];
+    foreach ($values as $value) {
+        if (is_string($value) && ctype_digit($value) && (int)$value > 0 && isset($allowed[(int)$value])) {
+            $selected[(int)$value] = true;
+        }
+    }
+    return array_map('intval', array_keys($selected));
+};
+$selectedTags        = $readFilterIds('filter_tags', $filterTags);
+$selectedComplexity  = $readFilterIds('filter_complexities', $filterComplexity);
+$selectedCooks       = $readFilterIds('filter_cooks', $filterCooks);
+$selectedSeasons     = $readFilterIds('filter_seasons', $filterSeasons);
+$tagsByRecipe = [];
+foreach (db_all($db,
+    'SELECT rt.recipe_id, rt.tag_id
+     FROM recipe_tags rt JOIN recipes r ON r.id = rt.recipe_id
+     WHERE r.active = 1') as $row) {
+    $tagsByRecipe[(int)$row['recipe_id']][] = (int)$row['tag_id'];
+}
+$cooksByRecipe = [];
+foreach (db_all($db,
+    'SELECT rc.recipe_id, rc.person_id
+     FROM recipe_cooks rc JOIN recipes r ON r.id = rc.recipe_id
+     WHERE r.active = 1') as $row) {
+    $cooksByRecipe[(int)$row['recipe_id']][] = (int)$row['person_id'];
+}
+$matchesSelected = static function (array $recipe) use (
+    $selectedTags,
+    $selectedComplexity,
+    $selectedCooks,
+    $selectedSeasons,
+    $tagsByRecipe,
+    $cooksByRecipe
+): bool {
+    if ($selectedTags && !array_intersect($selectedTags, $tagsByRecipe[(int)$recipe['id']] ?? [])) {
+        return false;
+    }
+    if ($selectedComplexity
+        && !in_array((int)($recipe['complexity_id'] ?? 0), $selectedComplexity, true)) {
+        return false;
+    }
+    if ($selectedCooks && !array_intersect($selectedCooks, $cooksByRecipe[(int)$recipe['id']] ?? [])) {
+        return false;
+    }
+    if ($selectedSeasons
+        && !in_array((int)($recipe['season_id'] ?? 0), $selectedSeasons, true)) {
+        return false;
+    }
+    return true;
+};
+$filteredRecipes = array_values(array_filter($recipes, $matchesSelected));
+$filteredRecipeIds = array_fill_keys(array_map(
+    'intval',
+    array_column($filteredRecipes, 'id')
+), true);
 $mealTypeById = [];
 foreach ($allMealTimes as $mt) {
     $mealTypeById[(int)$mt['id']] = strtolower((string)$mt['name']);
@@ -93,7 +161,7 @@ $plannedRecipeIds = array_fill_keys(array_map('intval', array_column(
     db_all($db, 'SELECT DISTINCT recipe_id FROM menu_slots WHERE week_no BETWEEN 1 AND ?', [ROTATION_WEEKS]),
     'recipe_id'
 )), true);
-$leftoverRecipes = array_values(array_filter(
+$allLeftoverRecipes = array_values(array_filter(
     $recipes,
     fn($r) => (int)$r['lunch_leftovers'] === 1 && isset($plannedRecipeIds[(int)$r['id']])
 ));
@@ -103,6 +171,12 @@ $today = new DateTimeImmutable('today');
 $currentWeek = rotation_week_for($db, $today);
 $week = (int)($_GET['week'] ?? $currentWeek);
 $week = max(1, min(ROTATION_WEEKS, $week));
+$menuFilterParams = array_filter([
+    'filter_tags' => $selectedTags,
+    'filter_complexities' => $selectedComplexity,
+    'filter_cooks' => $selectedCooks,
+    'filter_seasons' => $selectedSeasons,
+], static fn($ids) => $ids !== []);
 
 $slots = [];
 foreach (db_all($db, 'SELECT * FROM menu_slots WHERE week_no = ?', [$week]) as $s) {
@@ -122,10 +196,13 @@ $thisWeek = expand_menu($db, $today, 7);
 page_header('Menu planning', 'menu');
 ?>
 <div class="card">
-  <form method="post" class="form-row">
+  <form method="post" class="form-row" data-track-unsaved>
     <?= csrf_field() ?>
     <input type="hidden" name="action" value="settings">
     <input type="hidden" name="week" value="<?= $week ?>">
+    <div class="menu-settings-header">
+      <h2>Menu settings</h2>
+    </div>
     <div>
       <label>Meals on the calendar</label>
       <?php foreach ($allMealTimes as $mt): ?>
@@ -139,8 +216,59 @@ page_header('Menu planning', 'menu');
       <label>Week 1 starts <span class="muted small">(any date in a "week 1" week)</span></label>
       <input type="date" name="anchor" value="<?= e((string)$anchorRaw) ?>">
     </div>
-    <div><button type="submit" class="btn-quiet">Save settings</button></div>
+    <div class="menu-settings-actions">
+      <button type="submit" class="btn-quiet" data-unsaved-save>Save settings</button>
+      <button type="button" data-menu-filter-open
+              aria-haspopup="dialog" aria-controls="menu-filter-dialog">
+        Filter recipes<?= ($selectedTags || $selectedComplexity || $selectedCooks || $selectedSeasons)
+            ? ' (' . (count($selectedTags) + count($selectedComplexity) + count($selectedCooks) + count($selectedSeasons)) . ')'
+            : '' ?>
+      </button>
+    </div>
   </form>
+  <dialog id="menu-filter-dialog" class="menu-filter-dialog" aria-labelledby="menu-filter-title">
+    <div class="menu-filter-header">
+      <h2 id="menu-filter-title">Filter recipes</h2>
+      <a class="btn btn-quiet" href="<?= e(url('menu', ['week' => $week] + $menuFilterParams)) ?>"
+         aria-label="Close filters">Close</a>
+    </div>
+    <form method="get" action="<?= e(url()) ?>">
+      <input type="hidden" name="p" value="menu">
+      <input type="hidden" name="week" value="<?= $week ?>">
+      <?php
+        $filterGroups = [
+            ['Meal tags', 'filter_tags', $filterTags, $selectedTags],
+            ['Meal complexity', 'filter_complexities', $filterComplexity, $selectedComplexity],
+            ['Cooks', 'filter_cooks', $filterCooks, $selectedCooks],
+            ['Seasons', 'filter_seasons', $filterSeasons, $selectedSeasons],
+        ];
+      ?>
+      <div class="menu-filter-groups">
+        <?php foreach ($filterGroups as [$groupLabel, $inputName, $options, $selectedIds]): ?>
+          <fieldset class="menu-filter-group">
+            <legend><?= e($groupLabel) ?></legend>
+            <?php if ($options): ?>
+              <div class="menu-filter-options">
+                <?php foreach ($options as $option): ?>
+                  <label>
+                    <input type="checkbox" name="<?= e($inputName) ?>[]" value="<?= (int)$option['id'] ?>"
+                        <?= in_array((int)$option['id'], $selectedIds, true) ? 'checked' : '' ?>>
+                    <?= e($option['name']) ?>
+                  </label>
+                <?php endforeach; ?>
+              </div>
+            <?php else: ?>
+              <p class="small muted">No options available.</p>
+            <?php endif; ?>
+          </fieldset>
+        <?php endforeach; ?>
+      </div>
+      <div class="menu-filter-actions">
+        <a class="btn btn-quiet" href="<?= e(url('menu', ['week' => $week])) ?>">Clear</a>
+        <button type="submit">Apply filters</button>
+      </div>
+    </form>
+  </dialog>
   <?php if (!$anchorRaw): ?>
     <p class="small muted">No anchor set — the current week is treated as week 1.</p>
   <?php endif; ?>
@@ -148,13 +276,13 @@ page_header('Menu planning', 'menu');
 
 <div class="week-tabs">
   <?php for ($w = 1; $w <= ROTATION_WEEKS; $w++): ?>
-    <a href="<?= e(url('menu', ['week' => $w])) ?>" class="<?= $w === $week ? 'active' : '' ?>">
+    <a href="<?= e(url('menu', ['week' => $w] + $menuFilterParams)) ?>" class="<?= $w === $week ? 'active' : '' ?>">
       Week <?= $w ?><?= $w === $currentWeek ? ' • now' : '' ?>
     </a>
   <?php endfor; ?>
 </div>
 
-<form method="post">
+<form method="post" data-track-unsaved>
   <?= csrf_field() ?>
   <input type="hidden" name="action" value="save_week">
   <input type="hidden" name="week" value="<?= $week ?>">
@@ -178,26 +306,64 @@ page_header('Menu planning', 'menu');
                   'dinner', 'supper' => ['dinner', 'supper'],
                   default => null,
               };
-              $slotRecipes = $allowedMealTypes === null
+              $allSlotRecipes = $allowedMealTypes === null
                   ? $recipes
                   : array_values(array_filter(
                       $recipes,
                       fn($r) => in_array($mealTypeById[(int)$r['meal_time_id']] ?? '', $allowedMealTypes, true)
                   ));
-              $slotLeftoverRecipes = $allowedMealTypes === null || in_array($mealType, ['lunch', 'dinner', 'supper'], true)
-                  ? $leftoverRecipes
+              $slotRecipes = array_values(array_filter(
+                  $allSlotRecipes,
+                  fn($r) => isset($filteredRecipeIds[(int)$r['id']])
+              ));
+              $allSlotLeftoverRecipes = $allowedMealTypes === null || in_array($mealType, ['lunch', 'dinner', 'supper'], true)
+                  ? $allLeftoverRecipes
                   : [];
+              $slotLeftoverRecipes = array_values(array_filter(
+                  $allSlotLeftoverRecipes,
+                  fn($r) => isset($filteredRecipeIds[(int)$r['id']])
+              ));
+              $currentRecipe = null;
+              if (preg_match('/^r(\d+)$/', $sel, $selectedRecipeMatch)) {
+                  foreach ($allSlotRecipes as $recipeOption) {
+                      if ((int)$recipeOption['id'] === (int)$selectedRecipeMatch[1]
+                          && !isset($filteredRecipeIds[(int)$recipeOption['id']])) {
+                          $currentRecipe = $recipeOption;
+                          break;
+                      }
+                  }
+              }
+              $currentLeftover = null;
+              if (preg_match('/^l(\d+)$/', $sel, $selectedLeftoverMatch)) {
+                  foreach ($allSlotLeftoverRecipes as $recipeOption) {
+                      if ((int)$recipeOption['id'] === (int)$selectedLeftoverMatch[1]
+                          && !isset($filteredRecipeIds[(int)$recipeOption['id']])) {
+                          $currentLeftover = $recipeOption;
+                          break;
+                      }
+                  }
+              }
             ?>
             <td>
               <select name="slot[<?= $dow ?>][<?= $mt['id'] ?>]">
                 <option value="">—</option>
                 <optgroup label="Recipes">
+                  <?php if ($currentRecipe !== null): ?>
+                    <option value="r<?= $currentRecipe['id'] ?>" selected>
+                      <?= e($currentRecipe['name']) ?> (current; outside filters)
+                    </option>
+                  <?php endif; ?>
                   <?php foreach ($slotRecipes as $r): ?>
                     <option value="r<?= $r['id'] ?>" <?= $sel === 'r' . $r['id'] ? 'selected' : '' ?>><?= e($r['name']) ?></option>
                   <?php endforeach; ?>
                 </optgroup>
-                <?php if ($slotLeftoverRecipes): ?>
+                <?php if ($slotLeftoverRecipes || $currentLeftover !== null): ?>
                   <optgroup label="Leftovers from…">
+                    <?php if ($currentLeftover !== null): ?>
+                      <option value="l<?= $currentLeftover['id'] ?>" selected>
+                        ↩ <?= e($currentLeftover['name']) ?> (current; outside filters)
+                      </option>
+                    <?php endif; ?>
                     <?php foreach ($slotLeftoverRecipes as $r): ?>
                       <option value="l<?= $r['id'] ?>" <?= $sel === 'l' . $r['id'] ? 'selected' : '' ?>>↩ <?= e($r['name']) ?></option>
                     <?php endforeach; ?>
@@ -210,7 +376,7 @@ page_header('Menu planning', 'menu');
       <?php endforeach; ?>
     </table>
   </div>
-  <p><button type="submit">Save week <?= $week ?></button></p>
+  <p><button type="submit" data-unsaved-save>Save week <?= $week ?></button></p>
 </form>
 
 <div class="card">

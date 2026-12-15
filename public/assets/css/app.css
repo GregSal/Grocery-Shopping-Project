@@ -102,6 +102,8 @@ button:hover, .btn:hover { background: var(--green-dark); }
 .btn-small { font-size: 0.85rem; padding: 0.3rem 0.6rem; }
 .btn-quiet { background: #e8ebe4; color: var(--text); }
 .btn-quiet:hover { background: #d9ddd4; }
+.btn-unsaved { background: var(--amber); color: #fff; outline: 3px solid #f4e3b2; outline-offset: 1px; }
+.btn-unsaved:hover { background: #7a5100; }
 .btn-danger { background: var(--danger); }
 .btn-danger:hover { background: #8e1e18; }
 
@@ -116,6 +118,31 @@ table.grid th, table.grid td {
 table.grid th { background: #ecefe8; }
 
 /* ---------- Menu planner ---------- */
+.menu-settings-header { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; margin-bottom: 0.75rem; }
+.menu-settings-header h2 { margin: 0; }
+.form-row > .menu-settings-header { flex: 1 0 100%; }
+.menu-settings-actions { display: flex; gap: 0.5rem; }
+.menu-filter-dialog {
+  width: min(42rem, calc(100vw - 2rem));
+  max-height: min(80vh, 48rem);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 1.25rem;
+  color: var(--text);
+  box-shadow: 0 1rem 3rem rgb(0 0 0 / 25%);
+}
+.menu-filter-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+.menu-filter-header { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; margin-bottom: 0.75rem; }
+.menu-filter-header h2 { margin: 0; }
+.menu-filter-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+.menu-filter-group { min-width: 0; margin: 0; padding: 0.65rem 0.75rem; border: 1px solid var(--border); border-radius: 8px; }
+.menu-filter-group legend { padding: 0 0.25rem; font-weight: 700; }
+.menu-filter-options { max-height: 10rem; overflow-y: auto; }
+.menu-filter-options label { display: flex; align-items: center; gap: 0.45rem; margin: 0.3rem 0; font-weight: normal; }
+.menu-filter-options input { flex: none; }
+.menu-filter-group p { margin: 0.3rem 0; }
+.menu-filter-actions { display: flex; justify-content: flex-end; align-items: center; gap: 0.5rem; margin-top: 1rem; }
 .week-tabs { display: flex; gap: 0.25rem; margin-bottom: 0.75rem; flex-wrap: wrap; }
 .week-tabs a {
   padding: 0.45rem 0.9rem;
@@ -187,4 +214,6 @@ table.grid th { background: #ecefe8; }
   .account-name { display: none; }
   input[type=text], input[type=password], select { max-width: 100%; }
   .suggestion-main { flex-wrap: wrap; }
+  .menu-filter-groups { grid-template-columns: 1fr; }
+  .menu-filter-dialog { padding: 1rem; }
 }

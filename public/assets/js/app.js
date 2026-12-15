@@ -6,6 +6,41 @@ document.addEventListener('DOMContentLoaded', function () {
     form.addEventListener('change', function () { form.submit(); });
   });
 
+  document.querySelectorAll('form[data-track-unsaved]').forEach(function (form) {
+    var saveButton = form.querySelector('[data-unsaved-save]');
+    var saveLabel = saveButton.textContent.trim();
+    var controls = form.querySelectorAll('input:not([type="hidden"]), select');
+    var updateSaveButton = function () {
+      var unsaved = Array.from(controls).some(function (control) {
+        if (control.tagName === 'SELECT') {
+          var defaultOption = Array.from(control.options).find(function (option) {
+            return option.defaultSelected;
+          }) || control.options[0];
+          return control.value !== (defaultOption ? defaultOption.value : '');
+        }
+        return control.type === 'checkbox'
+          ? control.checked !== control.defaultChecked
+          : control.value !== control.defaultValue;
+      });
+      saveButton.classList.toggle('btn-unsaved', unsaved);
+      saveButton.setAttribute('aria-label', unsaved ? saveLabel + ' (unsaved changes)' : saveLabel);
+    };
+
+    form.addEventListener('input', updateSaveButton);
+    form.addEventListener('change', updateSaveButton);
+    updateSaveButton();
+  });
+
+  var menuFilterDialog = document.getElementById('menu-filter-dialog');
+  if (menuFilterDialog && typeof menuFilterDialog.showModal === 'function') {
+    document.querySelectorAll('[data-menu-filter-open]').forEach(function (button) {
+      button.addEventListener('click', function () { menuFilterDialog.showModal(); });
+    });
+    menuFilterDialog.addEventListener('click', function (event) {
+      if (event.target === menuFilterDialog) { menuFilterDialog.close(); }
+    });
+  }
+
   document.querySelectorAll('form[data-suggestion]').forEach(function (form) {
     var pending;
     form.querySelector('input[name=details]').addEventListener('change', function () {
