@@ -2,7 +2,7 @@
   "name": "grocery-dev-browser",
   "displayName": "Grocery Development Browser",
   "description": "Open the local Grocery app in VS Code's integrated browser and sign in to the development account.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "publisher": "grocery-local",
   "private": true,
   "engines": {

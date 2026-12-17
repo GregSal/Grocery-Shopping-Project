@@ -118,7 +118,7 @@ async function openInternalBrowser() {
             log.warn(`Browser inspection not ready: ${error.message}`);
             unavailable.add(session.id);
           }
-          if (/Unable to evaluate|not supported|not available|execution context|Execution context|not initialized|not connected/i.test(error.message)) {
+          if (/Unknown request: evaluate|Unable to evaluate|not supported|not available|execution context|not initialized|not connected/i.test(error.message)) {
             // Parent adapters and navigating pages may not yet have an execution context.
             continue;
           }

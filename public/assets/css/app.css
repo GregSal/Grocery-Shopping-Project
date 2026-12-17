@@ -116,6 +116,8 @@ table.grid th, table.grid td {
   vertical-align: top;
 }
 table.grid th { background: #ecefe8; }
+.items-table { overflow-x: auto; }
+.item-actions { display: flex; gap: 0.4rem; width: max-content; }
 
 /* ---------- Menu planner ---------- */
 .menu-settings-header { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; margin-bottom: 0.75rem; }

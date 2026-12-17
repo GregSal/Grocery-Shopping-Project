@@ -1,9 +1,92 @@
 /* Grocery app — minimal vanilla JS helpers. */
 
 document.addEventListener('DOMContentLoaded', function () {
+  var suggestionScrollKey = 'grocery-suggestion-scroll';
+  var itemScrollKey = 'grocery-item-scroll';
+  var recipeScrollKey = 'grocery-recipe-scroll';
+  var suggestionPage = window.location.pathname + '?p=' +
+    new URLSearchParams(window.location.search).get('p');
+
+  function rememberRow(element, selector, idField, storageKey, preserveWithoutNext) {
+    var row = element.closest(selector);
+    if (!row) { return; }
+    var rows = Array.from(document.querySelectorAll(selector));
+    var index = rows.indexOf(row);
+    var next = rows[index + 1] || (preserveWithoutNext ? rows[index - 1] : null);
+    try {
+      var position = {
+        page: suggestionPage,
+        item: row.dataset[idField],
+        next: next ? next.dataset[idField] : null,
+        offset: row.getBoundingClientRect().top
+      };
+      if (preserveWithoutNext) { position.scrollY = window.scrollY; }
+      sessionStorage.setItem(storageKey, JSON.stringify(position));
+    } catch (error) {
+      console.warn('Could not save row scroll position:', error);
+    }
+  }
+
+  function restoreRow(selector, idField, storageKey) {
+    try {
+      var savedScroll = sessionStorage.getItem(storageKey);
+      if (savedScroll !== null) {
+        sessionStorage.removeItem(storageKey);
+        var position = JSON.parse(savedScroll);
+        if (position.page === suggestionPage) {
+          var rows = Array.from(document.querySelectorAll(selector));
+          var target = rows.find(function (row) {
+            return row.dataset[idField] === position.item;
+          }) || rows.find(function (row) {
+            return row.dataset[idField] === position.next;
+          });
+          if (target) {
+            window.scrollBy(0, target.getBoundingClientRect().top - position.offset);
+          } else if (storageKey === recipeScrollKey && Number.isFinite(position.scrollY)) {
+            window.scrollTo(0, position.scrollY);
+          }
+        }
+      }
+    } catch (error) {
+      console.warn('Could not restore row scroll position:', error);
+    }
+  }
+
+  function rememberSuggestion(form) {
+    rememberRow(form, '[data-suggestion-item-id]', 'suggestionItemId', suggestionScrollKey);
+  }
+
+  function rememberItem(element) {
+    rememberRow(element, '[data-item-row-id]', 'itemRowId', itemScrollKey);
+  }
+
+  restoreRow('[data-suggestion-item-id]', 'suggestionItemId', suggestionScrollKey);
+  restoreRow('[data-item-row-id]', 'itemRowId', itemScrollKey);
+  restoreRow('[data-recipe-row-id]', 'recipeRowId', recipeScrollKey);
+
+  document.querySelectorAll('[data-item-row-link]').forEach(function (link) {
+    link.addEventListener('click', function (event) {
+      if (!event.defaultPrevented && event.button === 0 &&
+          !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+        rememberItem(link);
+      }
+    });
+  });
+  document.querySelectorAll('form[data-item-row-save]').forEach(function (form) {
+    form.addEventListener('submit', function () { rememberItem(form); });
+  });
+  document.querySelectorAll('form[data-recipe-row-delete]').forEach(function (form) {
+    form.addEventListener('submit', function () {
+      rememberRow(form, '[data-recipe-row-id]', 'recipeRowId', recipeScrollKey, true);
+    });
+  });
+
   // Auto-submit forms marked data-autosubmit when any control changes.
   document.querySelectorAll('form[data-autosubmit]').forEach(function (form) {
-    form.addEventListener('change', function () { form.submit(); });
+    form.addEventListener('change', function () {
+      rememberSuggestion(form);
+      form.submit();
+    });
   });
 
   document.querySelectorAll('form[data-track-unsaved]').forEach(function (form) {
@@ -48,7 +131,10 @@ document.addEventListener('DOMContentLoaded', function () {
         form.requestSubmit(form.querySelector('[data-need-it]'));
       }, 0);
     });
-    form.addEventListener('submit', function () { clearTimeout(pending); });
+    form.addEventListener('submit', function () {
+      clearTimeout(pending);
+      rememberSuggestion(form);
+    });
   });
 
   // Shopping view: checkbox posts state change in the background.

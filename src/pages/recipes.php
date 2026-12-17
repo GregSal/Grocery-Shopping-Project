@@ -2,6 +2,12 @@
 declare(strict_types=1);
 
 $db = account_db();
+$filterParams = array_filter([
+    'tag' => $_GET['tag'] ?? null,
+    'season' => $_GET['season'] ?? null,
+    'q' => $_GET['q'] ?? null,
+    'inactive' => $_GET['inactive'] ?? null,
+], static fn($value) => $value !== null && $value !== '');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_verify();
@@ -22,6 +28,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (($_POST['action'] ?? '') === 'delete') {
         db_exec($db, 'DELETE FROM recipes WHERE id = ?', [(int)$_POST['id']]);
         flash('ok', 'Recipe deleted.');
+        redirect('recipes', $filterParams);
     }
     redirect('recipes');
 }
@@ -119,7 +126,7 @@ page_header('Recipes', 'recipes');
 <table class="grid">
   <tr><th>Recipe</th><th>Meal time</th><th>Meal complexity</th><th>Season</th><th>Tags</th><th></th></tr>
   <?php foreach ($recipes as $r): ?>
-    <tr>
+    <tr data-recipe-row-id="<?= (int)$r['id'] ?>">
       <td>
         <a href="<?= e(url('recipe', ['id' => $r['id']])) ?>"><?= e($r['name']) ?></a>
         <?= $r['active'] ? '' : ' <span class="muted small">(retired)</span>' ?>
@@ -134,7 +141,7 @@ page_header('Recipes', 'recipes');
         <?php endforeach; ?>
       </td>
       <td class="actions">
-        <form method="post" class="inline-form">
+        <form method="post" class="inline-form" data-recipe-row-delete>
           <?= csrf_field() ?>
           <input type="hidden" name="action" value="delete">
           <input type="hidden" name="id" value="<?= $r['id'] ?>">

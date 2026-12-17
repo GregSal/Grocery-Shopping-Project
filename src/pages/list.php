@@ -336,7 +336,8 @@ if ($list === null): ?>
   <?php foreach ($suggestionGroups as $group): ?>
     <h3><?= e($group['name']) ?></h3>
     <?php foreach ($group['items'] as $s): ?>
-    <div class="suggestion suggestion-<?= e($s['state']) ?><?= !$s['stocked'] ? ' suggestion-not-stocked' : '' ?>">
+    <div class="suggestion suggestion-<?= e($s['state']) ?><?= !$s['stocked'] ? ' suggestion-not-stocked' : '' ?>"
+         data-suggestion-item-id="<?= (int)$s['item_id'] ?>">
       <form method="post" class="suggestion-main" data-suggestion>
         <?= csrf_field() ?>
         <input type="hidden" name="item_id" value="<?= $s['item_id'] ?>">

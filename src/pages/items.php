@@ -2,6 +2,8 @@
 declare(strict_types=1);
 
 $db = account_db();
+$filterParams = array_filter(['cat' => $_GET['cat'] ?? null, 'q' => $_GET['q'] ?? null],
+    static fn($value) => $value !== null && $value !== '');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_verify();
@@ -13,18 +15,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $detailsInput = $_POST['details'] ?? '';
             if (!is_string($qtyInput) || !is_string($unitInput) || !is_string($detailsInput)) {
                 flash('error', 'Invalid default quantity, unit, or details.');
-                redirect('items');
+                redirect('items', $filterParams);
             }
             $qty = trim($qtyInput);
             $unit = trim($unitInput);
             $details = trim($detailsInput);
             if ($qty !== '' && !preg_match('/^\d{1,7}(?:\.\d{1,3})?$/', $qty)) {
                 flash('error', 'Default quantity must be a non-negative number with up to 3 decimal places.');
-                redirect('items');
+                redirect('items', $filterParams);
             }
             if (mb_strlen($unit, 'UTF-8') > 30 || mb_strlen($details, 'UTF-8') > 255) {
                 flash('error', 'Unit must be 30 characters or fewer and details must be 255 characters or fewer.');
-                redirect('items');
+                redirect('items', $filterParams);
             }
             $values = [
                 trim($_POST['name'] ?? ''),
@@ -55,7 +57,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ? 'An item with that name already exists.'
             : 'Database error: ' . $ex->getMessage());
     }
-    redirect('items', array_filter(['cat' => $_GET['cat'] ?? null, 'q' => $_GET['q'] ?? null]));
+    redirect('items', $filterParams);
 }
 
 $categories = db_all($db, 'SELECT * FROM categories ORDER BY sort_order, name');
@@ -131,39 +133,42 @@ page_header('Grocery items', 'items');
   </form>
 </div>
 
+<div class="items-table">
 <table class="grid">
   <tr><th>Item</th><th>Category</th><th>Default quantity</th><th>Unit</th><th>Details</th><th>Stocked</th><th>Active</th><th></th></tr>
   <?php foreach ($items as $i): ?>
     <?php if ($editId === (int)$i['id']): ?>
-      <tr>
-        <form method="post">
+      <tr data-item-row-id="<?= (int)$i['id'] ?>">
         <td>
-          <?= csrf_field() ?>
-          <input type="hidden" name="action" value="update">
-          <input type="hidden" name="id" value="<?= $i['id'] ?>">
-          <input type="text" name="name" value="<?= e($i['name']) ?>" required>
+          <form method="post" id="item-edit-<?= (int)$i['id'] ?>" data-item-row-save>
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="update">
+            <input type="hidden" name="id" value="<?= (int)$i['id'] ?>">
+          </form>
+          <input form="item-edit-<?= (int)$i['id'] ?>" type="text" name="name" value="<?= e($i['name']) ?>" required>
         </td>
         <td>
-          <select name="category_id">
+          <select form="item-edit-<?= (int)$i['id'] ?>" name="category_id">
             <option value="">—</option>
             <?php foreach ($categories as $c): ?>
               <option value="<?= $c['id'] ?>" <?= (int)$i['category_id'] === (int)$c['id'] ? 'selected' : '' ?>><?= e($c['name']) ?></option>
             <?php endforeach; ?>
           </select>
         </td>
-        <td><input type="number" name="default_qty" min="0" max="9999999.999" step="0.001" value="<?= e($i['default_qty'] !== null ? (string)$i['default_qty'] : '') ?>" style="max-width: 8rem;"></td>
-        <td><input type="text" name="default_unit" maxlength="30" value="<?= e($i['default_unit'] ?? '') ?>" style="max-width: 8rem;"></td>
-        <td><input type="text" name="details" maxlength="255" value="<?= e($i['details'] ?? '') ?>"></td>
-        <td><input type="checkbox" name="stocked" <?= $i['stocked'] ? 'checked' : '' ?>></td>
-        <td><input type="checkbox" name="active" <?= $i['active'] ? 'checked' : '' ?>></td>
-        <td class="actions">
-          <button type="submit" class="btn-small">Save</button>
-          <a class="btn btn-small btn-quiet" href="<?= e(url('items')) ?>">Cancel</a>
+        <td><input form="item-edit-<?= (int)$i['id'] ?>" type="number" name="default_qty" min="0" max="9999999.999" step="0.001" value="<?= e($i['default_qty'] !== null ? (string)$i['default_qty'] : '') ?>" style="max-width: 8rem;"></td>
+        <td><input form="item-edit-<?= (int)$i['id'] ?>" type="text" name="default_unit" maxlength="30" value="<?= e($i['default_unit'] ?? '') ?>" style="max-width: 8rem;"></td>
+        <td><input form="item-edit-<?= (int)$i['id'] ?>" type="text" name="details" maxlength="255" value="<?= e($i['details'] ?? '') ?>"></td>
+        <td><input form="item-edit-<?= (int)$i['id'] ?>" type="checkbox" name="stocked" <?= $i['stocked'] ? 'checked' : '' ?>></td>
+        <td><input form="item-edit-<?= (int)$i['id'] ?>" type="checkbox" name="active" <?= $i['active'] ? 'checked' : '' ?>></td>
+        <td>
+          <div class="item-actions">
+            <button form="item-edit-<?= (int)$i['id'] ?>" type="submit" class="btn-small">Save</button>
+            <a class="btn btn-small btn-quiet" data-item-row-link href="<?= e(url('items', $filterParams)) ?>">Cancel</a>
+          </div>
         </td>
-        </form>
       </tr>
     <?php else: ?>
-      <tr>
+      <tr data-item-row-id="<?= (int)$i['id'] ?>">
         <td><?= e($i['name']) ?></td>
         <td><?= e($i['category_name'] ?? '—') ?></td>
         <td><?= e(format_default_qty($i['default_qty'] !== null ? (float)$i['default_qty'] : null, null)) ?></td>
@@ -171,19 +176,22 @@ page_header('Grocery items', 'items');
         <td><?= e($i['details'] ?? '') ?></td>
         <td><?= $i['stocked'] ? 'yes' : '<span class="muted">—</span>' ?></td>
         <td><?= $i['active'] ? 'yes' : '<span class="muted">no</span>' ?></td>
-        <td class="actions">
-          <a class="btn btn-small btn-quiet" href="<?= e(url('items', ['edit' => $i['id']])) ?>">Edit</a>
-          <form method="post" class="inline-form">
-            <?= csrf_field() ?>
-            <input type="hidden" name="action" value="delete">
-            <input type="hidden" name="id" value="<?= $i['id'] ?>">
-            <button type="submit" class="btn-small btn-danger" data-confirm="Delete item '<?= e($i['name']) ?>'? Recipe lines using it will also be removed.">Delete</button>
-          </form>
+        <td>
+          <div class="item-actions">
+            <a class="btn btn-small btn-quiet" data-item-row-link href="<?= e(url('items', ['edit' => $i['id']] + $filterParams)) ?>">Edit</a>
+            <form method="post" class="inline-form">
+              <?= csrf_field() ?>
+              <input type="hidden" name="action" value="delete">
+              <input type="hidden" name="id" value="<?= $i['id'] ?>">
+              <button type="submit" class="btn-small btn-danger" data-confirm="Delete item '<?= e($i['name']) ?>'? Recipe lines using it will also be removed.">Delete</button>
+            </form>
+          </div>
         </td>
       </tr>
     <?php endif; ?>
   <?php endforeach; ?>
   <?php if (!$items): ?><tr><td colspan="8" class="muted">No items yet.</td></tr><?php endif; ?>
 </table>
+</div>
 <?php
 page_footer();

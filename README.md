@@ -18,9 +18,15 @@ A PHP + MariaDB web app for household grocery management:
    subtext lists the meals and/or "Keep In stock".
    Selecting "Need it" keeps a suggestion visible and marks it as needed.
    Entering details such as an amount, brand, or "cherry" also marks it
-   needed when the field loses focus.
+   needed when the field loses focus. After a suggestion is updated, the page
+   returns to that suggestion, or the next one if it is no longer visible.
 3. **Sorted shopping view** — the list ordered by your route through a chosen
    store (sections/aisles in walking order), phone-friendly with tap-to-check.
+4. **Items** — editing, saving, or cancelling returns to the item row while
+   retaining the current category and search filters. If a saved item no longer
+   matches the filters, the page returns to the former next item if still visible.
+5. **Recipes** — deleting a recipe retains the current filters and returns to a
+   neighboring recipe.
 
 Plain PHP (no framework, no Composer) + PDO/MariaDB + vanilla JS, so
 deployment is a file upload and a database import.
@@ -83,16 +89,30 @@ browser, and submits the regular login form with its CSRF token. No app
 authentication bypass or credentials in URLs are used. The existing Chromium
 task remains available.
 
-To package and install the extension (and repeat after changing its code):
+The **Restore local VS Code extension** task checks the extension in the
+**PHP** profile whenever this trusted workspace opens. It installs the version
+in `scripts/vscode-dev-browser/package.json` when missing or different. Allow
+automatic tasks when VS Code prompts, or use **Tasks: Manage Automatic Tasks in
+Folder** to allow them. The check requires `bash`, Node.js, npm, and the `code`
+CLI on `PATH`; npm may download `@vscode/vsce` when packaging is necessary.
+Create and use the PHP profile for this workspace; the check cannot list a
+profile that does not exist. The task does not enable a disabled extension.
+It uses `~/.vscode/extensions` by default; if VS Code uses a different
+extensions directory, set `GROCERY_VSCODE_EXTENSIONS_DIR` in VS Code's
+environment to that directory. To see errors, open the task terminal.
+
+To repair the installation manually or reinstall after changing extension code
+without changing its version, run:
 
 ```bash
-cd scripts/vscode-dev-browser
-npx --package @vscode/vsce vsce package --allow-missing-repository --skip-license --out /tmp/grocery-dev-browser.vsix
-code --install-extension /tmp/grocery-dev-browser.vsix --force
+bash scripts/ensure_vscode_extension.sh --force
 ```
 
-Reload VS Code if the command is not yet available. Open this project's trusted
-workspace, then run the internal-browser task or command. Closing the browser
+Increment the extension manifest version when changing its code so the
+automatic check can detect the update. Reload VS Code if the command is not
+yet available after installation, and enable the extension in the PHP profile
+if it is disabled. Open this project's trusted workspace, then run the
+internal-browser task or command. Closing the browser
 before sign-in finishes cancels the flow with an error; run it again to retry.
 Launch errors and progress appear in the **Grocery Development Browser** output
 channel, without credentials.

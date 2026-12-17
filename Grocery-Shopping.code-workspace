@@ -55,6 +55,20 @@
 		"version": "2.0.0",
 		"tasks": [
 			{
+				"label": "Restore local VS Code extension",
+				"detail": "Install the local browser extension into the PHP profile when missing or outdated",
+				"type": "process",
+				"command": "bash",
+				"args": ["${workspaceFolder}/scripts/ensure_vscode_extension.sh"],
+				"runOptions": {
+					"runOn": "folderOpen"
+				},
+				"presentation": {
+					"reveal": "silent"
+				},
+				"problemMatcher": []
+			},
+			{
 				"label": "Setup dev databases (rebuild auth + template)",
 				"detail": "Drops and recreates grocery_auth and grocery_template; never touches account DBs",
 				"type": "shell",
