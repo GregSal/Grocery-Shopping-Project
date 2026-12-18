@@ -4,6 +4,7 @@ document.addEventListener('DOMContentLoaded', function () {
   var suggestionScrollKey = 'grocery-suggestion-scroll';
   var itemScrollKey = 'grocery-item-scroll';
   var recipeScrollKey = 'grocery-recipe-scroll';
+  var listLineScrollKey = 'grocery-list-line-scroll';
   var suggestionPage = window.location.pathname + '?p=' +
     new URLSearchParams(window.location.search).get('p');
 
@@ -63,6 +64,7 @@ document.addEventListener('DOMContentLoaded', function () {
   restoreRow('[data-suggestion-item-id]', 'suggestionItemId', suggestionScrollKey);
   restoreRow('[data-item-row-id]', 'itemRowId', itemScrollKey);
   restoreRow('[data-recipe-row-id]', 'recipeRowId', recipeScrollKey);
+  restoreRow('[data-list-line-id]', 'listLineId', listLineScrollKey);
 
   document.querySelectorAll('[data-item-row-link]').forEach(function (link) {
     link.addEventListener('click', function (event) {
@@ -85,6 +87,9 @@ document.addEventListener('DOMContentLoaded', function () {
   document.querySelectorAll('form[data-autosubmit]').forEach(function (form) {
     form.addEventListener('change', function () {
       rememberSuggestion(form);
+      if (form.dataset && form.dataset.listLineDetails !== undefined) {
+        rememberRow(form, '[data-list-line-id]', 'listLineId', listLineScrollKey);
+      }
       form.submit();
     });
   });

@@ -20,6 +20,8 @@ A PHP + MariaDB web app for household grocery management:
    Entering details such as an amount, brand, or "cherry" also marks it
    needed when the field loses focus. After a suggestion is updated, the page
    returns to that suggestion, or the next one if it is no longer visible.
+   The Review List shows the selected date range; changes to item details save
+   when the field loses focus and return to the same list row.
 3. **Sorted shopping view** — the list ordered by your route through a chosen
    store (sections/aisles in walking order), phone-friendly with tap-to-check.
 4. **Items** — editing, saving, or cancelling returns to the item row while

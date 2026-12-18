@@ -19,6 +19,8 @@ $start = preg_match('/^\d{4}-\d{2}-\d{2}$/', $startRaw)
     ? new DateTimeImmutable($startRaw)
     : new DateTimeImmutable('today');
 $days = max(1, min(28, (int)($_GET['days'] ?? 7)));
+$end = $start->modify('+' . ($days - 1) . ' days');
+$listDateRange = $start->format('M j, Y') . ' – ' . $end->format('M j, Y');
 
 /** The newest list that isn't done, or null. */
 function open_list(PDO $db): ?array
@@ -32,12 +34,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $list = open_list($db);
 
     if ($action === 'new_list') {
-        if ($list === null) {
+        $db->beginTransaction();
+        try {
+            if ($list !== null) {
+                db_exec($db, "UPDATE shopping_lists SET status = 'done' WHERE id = ?",
+                    [(int)$list['id']]);
+            }
             db_exec($db, "INSERT INTO shopping_lists (name, status, created_at) VALUES (?, 'building', NOW())",
                 ['List ' . date('M j')]);
-            flash('ok', 'New shopping list started.');
+            $db->commit();
+        } catch (Throwable $e) {
+            $db->rollBack();
+            throw $e;
         }
-        redirect('list');
+        flash('ok', $list === null
+            ? 'New shopping list started.'
+            : 'Current shopping list closed and a new list started.');
+        redirect('list', $listParams);
     }
 
     if ($list !== null) {
@@ -394,6 +407,12 @@ if ($list === null): ?>
       <button type="submit" class="btn-quiet"
               data-confirm="Clear all Have It and Need It selections and restore original item details?">Reset</button>
     </form>
+    <form method="post" class="inline-form">
+      <?= csrf_field() ?>
+      <input type="hidden" name="action" value="new_list">
+      <button type="submit" class="btn-quiet"
+              data-confirm="Close the current list and start a new empty list?">New List</button>
+    </form>
   </div>
   <p class="small muted">The menu and keep-in-stock staples only <em>suggest</em> — nothing is added until you choose.
      Editing details marks an item as needed. Use Show to hide needed items or items you already have.
@@ -481,10 +500,13 @@ if ($list === null): ?>
 </div>
 
 <div class="card">
-  <h2><?= e($list['name']) ?> — <?= count($needed) ?> item<?= count($needed) === 1 ? '' : 's' ?></h2>
+  <h2>
+    Review List
+    <span class="heading-meta"><?= e($listDateRange) ?> — <?= count($needed) ?> item<?= count($needed) === 1 ? '' : 's' ?></span>
+  </h2>
   <table class="grid">
     <tr>
-      <th>Item</th><th>Qty</th><th>Details</th><th>Source</th>
+      <th>Item</th><th>Default Quantity</th><th>Details</th><th>Source</th>
       <th>
         <form method="post" class="inline-form">
           <?= csrf_field() ?>
@@ -495,17 +517,16 @@ if ($list === null): ?>
       </th>
     </tr>
     <?php foreach ($needed as $line): ?>
-      <tr>
+      <tr data-list-line-id="<?= (int)$line['id'] ?>">
         <td><?= e($line['item_name'] ?? $line['name_text']) ?><?= $line['state'] === 'in_cart' ? ' <span class="tag-chip">in cart</span>' : '' ?></td>
         <td><?= e($line['qty_text'] ?? '') ?></td>
         <td>
-          <form method="post" class="form-row">
+          <form method="post" class="form-row" data-list-line-details data-autosubmit>
             <?= csrf_field() ?>
             <input type="hidden" name="action" value="save_details">
             <input type="hidden" name="line_id" value="<?= $line['id'] ?>">
             <input type="text" name="details" maxlength="255" value="<?= e($line['details']) ?>"
                    aria-label="Details for <?= e($line['item_name'] ?? $line['name_text']) ?>" placeholder="Amount, brand, or specifics">
-            <button type="submit" class="btn-small">Save</button>
           </form>
         </td>
         <td class="small muted"><?php
