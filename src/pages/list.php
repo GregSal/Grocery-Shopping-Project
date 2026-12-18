@@ -80,20 +80,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($action === 'add_manual') {
             $name = trim($_POST['item'] ?? '');
             if ($name !== '') {
+                $details = $_POST['details'] ?? '';
+                if (!is_string($details) || mb_strlen($details, 'UTF-8') > 255) {
+                    flash('error', 'Details must be 255 characters or fewer.');
+                    redirect('list', $listParams);
+                }
+                $details = trim($details);
                 $itemId = db_val($db, 'SELECT id FROM items WHERE name = ?', [$name]);
                 if ($itemId === null && isset($_POST['create_item'])) {
                     db_exec($db, 'INSERT INTO items (name, active) VALUES (?, 1)', [$name]);
                     $itemId = (int)$db->lastInsertId();
                 }
-                $qtyText = trim($_POST['qty'] ?? '');
                 db_exec($db,
-                    "INSERT INTO shopping_list_items (list_id, item_id, name_text, qty_text, source, state)
+                    "INSERT INTO shopping_list_items (list_id, item_id, name_text, details, source, state)
                      VALUES (?, ?, ?, ?, 'manual', 'needed')",
                     [
                         $listId,
                         $itemId !== null ? (int)$itemId : null,
                         $itemId === null ? $name : null,
-                        $qtyText === '' ? null : $qtyText,
+                        $details === '' ? null : $details,
                     ]);
                 flash('ok', 'Added to the list.');
             }
@@ -152,12 +157,12 @@ $suggestions = [];
 $suggestionGroups = [];
 if ($list !== null) {
     $entries = expand_menu($db, $start, $days);
-    $recipeUses = []; // recipe_id => [dates...]
+    $recipeUses = []; // recipe_id => [day names...]
     foreach ($entries as $entry) {
         if ($entry['skipped'] || $entry['is_leftover'] || $entry['recipe_id'] === null) {
             continue;
         }
-        $recipeUses[$entry['recipe_id']][] = $entry['date']->format('D M j') . ' ' . $entry['meal_time_name'];
+        $recipeUses[$entry['recipe_id']][] = $entry['date']->format('l');
     }
 
     $onList = [];
@@ -182,7 +187,7 @@ if ($list !== null) {
 
         foreach ($lines as $line) {
             $itemId = (int)$line['item_id'];
-            $timesUsed = count($recipeUses[(int)$line['recipe_id']]);
+            $recipeUsesForItem = array_values(array_unique($recipeUses[(int)$line['recipe_id']]));
             if (!isset($suggestions[$itemId])) {
                 $suggestions[$itemId] = [
                     'item_id'   => $itemId,
@@ -195,15 +200,17 @@ if ($list !== null) {
             }
             $s = &$suggestions[$itemId];
             if ($line['details'] !== null && $line['details'] !== '') {
-                for ($use = 0; $use < $timesUsed; $use++) {
+                for ($use = 0; $use < count($recipeUsesForItem); $use++) {
                     $s['recipe_details'][] = $line['details'];
                 }
             }
-            $s['recipes'][$line['recipe_name']] = true;
+            foreach ($recipeUsesForItem as $dayName) {
+                $s['recipes'][$line['recipe_name'] . ' [' . $dayName . ']'] = true;
+            }
             unset($s);
         }
         foreach ($suggestions as &$s) {
-            $s['recipe_details'] = implode(' + ', $s['recipe_details']);
+            $s['recipe_details'] = implode('; ', $s['recipe_details']);
         }
         unset($s);
     }
@@ -268,6 +275,12 @@ if ($list !== null) {
             $suggestion['stocked'] = (bool)$row['stocked'];
             $suggestion['state'] = $state;
             $suggestion['list_line'] = $line;
+            $suggestion['details_value'] = $line !== null && $line['details'] !== null
+                ? (string)$line['details']
+                : implode('; ', array_filter(
+                    [$suggestion['item_details'], $suggestion['recipe_details']],
+                    static fn($details) => is_string($details) && trim($details) !== ''
+                ));
             $suggestionGroups[$categoryId]['items'][] = $suggestion;
         }
     }
@@ -346,7 +359,6 @@ if ($list === null): ?>
         <div class="what">
           <strong><?= e($s['item_name']) ?></strong>
           <?php if ($s['qty'] !== ''): ?> — <?= e($s['qty']) ?><?php endif; ?>
-          <?php if ($s['recipe_details'] !== ''): ?> — <?= e($s['recipe_details']) ?><?php endif; ?>
           <?php if ($s['state'] === 'needed'): ?>
             <span class="tag-chip">Needed</span>
           <?php elseif ($s['state'] === 'have-it'): ?>
@@ -360,7 +372,7 @@ if ($list === null): ?>
           <?php endif; ?>
         </div>
         <input type="text" name="details" class="suggestion-details" size="25" maxlength="255"
-               value="<?= e($s['list_line']['details'] ?? $s['item_details']) ?>"
+               value="<?= e($s['details_value']) ?>"
                aria-label="Details for <?= e($s['item_name']) ?>" placeholder="Amount, brand, or specifics">
         <button type="submit" name="action" value="accept" class="btn-small" data-need-it>Need it</button>
         <button type="submit" name="action" value="dismiss" class="btn-small btn-quiet">Have it</button>
@@ -391,8 +403,8 @@ if ($list === null): ?>
       </datalist>
     </div>
     <div>
-      <label>Quantity</label>
-      <input type="text" name="qty" placeholder="e.g. 2 bags" style="max-width: 8rem;">
+      <label>Details</label>
+      <input type="text" name="details" maxlength="255" placeholder="Amount, brand, or specifics" style="max-width: 16rem;">
     </div>
     <div>
       <label style="font-weight: normal;"><input type="checkbox" name="create_item" checked> save as new item if unknown</label>
