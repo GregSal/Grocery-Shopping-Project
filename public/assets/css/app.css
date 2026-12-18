@@ -219,6 +219,14 @@ table.grid th { background: #ecefe8; }
   font-size: 0.8rem;
   margin: 0 0.2rem 0.2rem 0;
 }
+.tag-chip-action {
+  color: var(--text);
+  font-weight: normal;
+  line-height: inherit;
+}
+.tag-chip-action:hover {
+  filter: brightness(0.95);
+}
 
 @media (max-width: 640px) {
   .content { padding: 0.6rem; }

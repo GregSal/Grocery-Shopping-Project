@@ -14,6 +14,11 @@ $listParams = array_filter([
     'show_need_it' => $showNeedIt ? '1' : '0',
     'show_have_it' => $showHaveIt ? '1' : '0',
 ], static fn($value) => $value !== null);
+$startRaw = $_GET['start'] ?? '';
+$start = preg_match('/^\d{4}-\d{2}-\d{2}$/', $startRaw)
+    ? new DateTimeImmutable($startRaw)
+    : new DateTimeImmutable('today');
+$days = max(1, min(28, (int)($_GET['days'] ?? 7)));
 
 /** The newest list that isn't done, or null. */
 function open_list(PDO $db): ?array
@@ -37,7 +42,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($list !== null) {
         $listId = (int)$list['id'];
-        if ($action === 'accept' || $action === 'dismiss') {
+        if ($action === 'unselect') {
+            db_exec($db,
+                "UPDATE shopping_list_items
+                 SET state = 'suggested'
+                 WHERE id = ? AND list_id = ? AND state IN ('needed', 'skipped', 'in_cart')",
+                [(int)($_POST['line_id'] ?? 0), $listId]);
+        } elseif ($action === 'accept' || $action === 'dismiss') {
             $itemId = (int)$_POST['item_id'];
             $recipeId = ($_POST['recipe_id'] ?? '') !== '' ? (int)$_POST['recipe_id'] : null;
             $source = in_array($_POST['source'] ?? '', ['menu', 'stocked', 'manual'], true) ? $_POST['source'] : 'menu';
@@ -109,6 +120,52 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             db_exec($db, "DELETE FROM shopping_list_items WHERE list_id = ? AND state IN ('needed', 'in_cart')",
                 [$listId]);
             flash('ok', 'All items removed from the list.');
+        } elseif ($action === 'reset_selections') {
+            $recipeIds = [];
+            foreach (expand_menu($db, $start, $days) as $entry) {
+                if (!$entry['skipped'] && !$entry['is_leftover'] && $entry['recipe_id'] !== null) {
+                    $recipeIds[(int)$entry['recipe_id']] = true;
+                }
+            }
+
+            $db->beginTransaction();
+            try {
+                $menuItemClause = '';
+                $deleteParams = [$listId];
+                if ($recipeIds) {
+                    $menuItemClause = ' AND sli.item_id NOT IN (
+                        SELECT ri.item_id
+                        FROM recipe_items ri
+                        WHERE ri.recipe_id IN (' . implode(',', array_fill(0, count($recipeIds), '?')) . ')
+                    )';
+                    $deleteParams = array_merge(
+                        $deleteParams,
+                        array_map('intval', array_keys($recipeIds))
+                    );
+                }
+                db_exec($db,
+                    'DELETE sli
+                     FROM shopping_list_items sli
+                     LEFT JOIN items i ON i.id = sli.item_id
+                     WHERE sli.list_id = ?
+                       AND sli.item_id IS NOT NULL
+                       AND (i.id IS NULL OR i.stocked = 0)' . $menuItemClause,
+                    $deleteParams);
+                db_exec($db,
+                    'UPDATE shopping_list_items
+                     SET state = ?, details = NULL
+                     WHERE list_id = ? AND item_id IS NOT NULL',
+                    ['suggested', $listId]);
+                db_exec($db,
+                    'DELETE FROM shopping_list_items
+                     WHERE list_id = ? AND item_id IS NULL',
+                    [$listId]);
+                $db->commit();
+            } catch (Throwable $e) {
+                $db->rollBack();
+                throw $e;
+            }
+            flash('ok', 'Selections and item details reset.');
         } elseif ($action === 'save_details') {
             $details = $_POST['details'] ?? '';
             if (!is_string($details) || mb_strlen($details, 'UTF-8') > 255) {
@@ -145,12 +202,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $list = open_list($db);
-
-$startRaw = $_GET['start'] ?? '';
-$start = preg_match('/^\d{4}-\d{2}-\d{2}$/', $startRaw)
-    ? new DateTimeImmutable($startRaw)
-    : new DateTimeImmutable('today');
-$days = max(1, min(28, (int)($_GET['days'] ?? 7)));
 
 // ---- Build menu suggestions: expand rotation, aggregate ingredients. ----
 $suggestions = [];
@@ -313,29 +364,37 @@ if ($list === null): ?>
 
 <div class="card">
   <h2>Suggestions</h2>
-  <form method="get" class="form-row" data-autosubmit>
-    <input type="hidden" name="p" value="list">
-    <div>
-      <label for="start">From</label>
-      <input type="date" id="start" name="start" value="<?= e($start->format('Y-m-d')) ?>">
-    </div>
-    <div>
-      <label for="days">Days</label>
-      <select name="days" id="days">
-        <?php foreach ([3, 5, 7, 10, 14, 21, 28] as $d): ?>
-          <option value="<?= $d ?>" <?= $d === $days ? 'selected' : '' ?>><?= $d ?></option>
-        <?php endforeach; ?>
-      </select>
-    </div>
-    <fieldset class="suggestion-show">
-      <legend>Show</legend>
-      <label><input type="checkbox" name="show_all" value="1" <?= $showAll ? 'checked' : '' ?>> Show all items</label>
-      <input type="hidden" name="show_need_it" value="0">
-      <label><input type="checkbox" name="show_need_it" value="1" <?= $showNeedIt ? 'checked' : '' ?>> Show Need It</label>
-      <input type="hidden" name="show_have_it" value="0">
-      <label><input type="checkbox" name="show_have_it" value="1" <?= $showHaveIt ? 'checked' : '' ?>> Show Have It</label>
-    </fieldset>
-  </form>
+  <div class="form-row">
+    <form method="get" class="form-row" data-autosubmit>
+      <input type="hidden" name="p" value="list">
+      <div>
+        <label for="start">From</label>
+        <input type="date" id="start" name="start" value="<?= e($start->format('Y-m-d')) ?>">
+      </div>
+      <div>
+        <label for="days">Days</label>
+        <select name="days" id="days">
+          <?php foreach ([3, 5, 7, 10, 14, 21, 28] as $d): ?>
+            <option value="<?= $d ?>" <?= $d === $days ? 'selected' : '' ?>><?= $d ?></option>
+          <?php endforeach; ?>
+        </select>
+      </div>
+      <fieldset class="suggestion-show">
+        <legend>Show</legend>
+        <label><input type="checkbox" name="show_all" value="1" <?= $showAll ? 'checked' : '' ?>> Show all items</label>
+        <input type="hidden" name="show_need_it" value="0">
+        <label><input type="checkbox" name="show_need_it" value="1" <?= $showNeedIt ? 'checked' : '' ?>> Show Need It</label>
+        <input type="hidden" name="show_have_it" value="0">
+        <label><input type="checkbox" name="show_have_it" value="1" <?= $showHaveIt ? 'checked' : '' ?>> Show Have It</label>
+      </fieldset>
+    </form>
+    <form method="post" class="inline-form">
+      <?= csrf_field() ?>
+      <input type="hidden" name="action" value="reset_selections">
+      <button type="submit" class="btn-quiet"
+              data-confirm="Clear all Have It and Need It selections and restore original item details?">Reset</button>
+    </form>
+  </div>
   <p class="small muted">The menu and keep-in-stock staples only <em>suggest</em> — nothing is added until you choose.
      Editing details marks an item as needed. Use Show to hide needed items or items you already have.
      Show all items overrides the other Show choices and includes the full catalog.</p>
@@ -360,9 +419,17 @@ if ($list === null): ?>
           <strong><?= e($s['item_name']) ?></strong>
           <?php if ($s['qty'] !== ''): ?> — <?= e($s['qty']) ?><?php endif; ?>
           <?php if ($s['state'] === 'needed'): ?>
-            <span class="tag-chip">Needed</span>
+            <button type="submit" name="action" value="unselect" class="tag-chip tag-chip-action"
+                    aria-label="Undo Needed selection for <?= e($s['item_name']) ?>">
+              Needed
+            </button>
+            <input type="hidden" name="line_id" value="<?= (int)$s['list_line']['id'] ?>">
           <?php elseif ($s['state'] === 'have-it'): ?>
-            <span class="tag-chip">Have It</span>
+            <button type="submit" name="action" value="unselect" class="tag-chip tag-chip-action"
+                    aria-label="Undo Have It selection for <?= e($s['item_name']) ?>">
+              Have It
+            </button>
+            <input type="hidden" name="line_id" value="<?= (int)$s['list_line']['id'] ?>">
           <?php else: ?>
             <span class="tag-chip">Unselected</span>
           <?php endif; ?>
