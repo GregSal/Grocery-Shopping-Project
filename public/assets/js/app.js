@@ -5,8 +5,34 @@ document.addEventListener('DOMContentLoaded', function () {
   var itemScrollKey = 'grocery-item-scroll';
   var recipeScrollKey = 'grocery-recipe-scroll';
   var listLineScrollKey = 'grocery-list-line-scroll';
+  var storeScrollKey = 'grocery-store-scroll';
+  var pageParams = new URLSearchParams(window.location.search);
+  var storePage = pageParams.get('p') === 'store'
+    ? window.location.pathname + '?p=store&id=' + pageParams.get('id') : null;
   var suggestionPage = window.location.pathname + '?p=' +
     new URLSearchParams(window.location.search).get('p');
+
+  function rememberStoreScroll() {
+    if (!storePage) { return; }
+    try {
+      sessionStorage.setItem(storeScrollKey, JSON.stringify({ page: storePage, y: window.scrollY }));
+    } catch (error) {
+      console.warn('Could not save store scroll position:', error);
+    }
+  }
+
+  try {
+    var storeScroll = sessionStorage.getItem(storeScrollKey);
+    if (storeScroll !== null) {
+      sessionStorage.removeItem(storeScrollKey);
+      var storePosition = JSON.parse(storeScroll);
+      if (storePage && storePosition.page === storePage && Number.isFinite(storePosition.y)) {
+        window.scrollTo(0, storePosition.y);
+      }
+    }
+  } catch (error) {
+    console.warn('Could not restore store scroll position:', error);
+  }
 
   function rememberRow(element, selector, idField, storageKey, preserveWithoutNext) {
     var row = element.closest(selector);
@@ -82,6 +108,17 @@ document.addEventListener('DOMContentLoaded', function () {
       rememberRow(form, '[data-recipe-row-id]', 'recipeRowId', recipeScrollKey, true);
     });
   });
+  document.querySelectorAll('form[data-store-scroll]').forEach(function (form) {
+    form.addEventListener('submit', rememberStoreScroll);
+  });
+  document.querySelectorAll('a[data-store-scroll]').forEach(function (link) {
+    link.addEventListener('click', function (event) {
+      if (!event.defaultPrevented && event.button === 0 &&
+          !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+        rememberStoreScroll();
+      }
+    });
+  });
 
   // Auto-submit forms marked data-autosubmit when any control changes.
   document.querySelectorAll('form[data-autosubmit]').forEach(function (form) {
@@ -90,6 +127,9 @@ document.addEventListener('DOMContentLoaded', function () {
       if (form.dataset && form.dataset.listLineDetails !== undefined) {
         rememberRow(form, '[data-list-line-id]', 'listLineId', listLineScrollKey);
       }
+      if (form.dataset && form.dataset.storeScroll !== undefined) {
+        rememberStoreScroll();
+      }
       form.submit();
     });
   });
@@ -97,7 +137,9 @@ document.addEventListener('DOMContentLoaded', function () {
   document.querySelectorAll('form[data-track-unsaved]').forEach(function (form) {
     var saveButton = form.querySelector('[data-unsaved-save]');
     var saveLabel = saveButton.textContent.trim();
-    var controls = form.querySelectorAll('input:not([type="hidden"]), select, textarea');
+    var controls = form.querySelectorAll(
+      'input:not([type="hidden"]):not([data-unsaved-ignore]), select:not([data-unsaved-ignore]), textarea:not([data-unsaved-ignore])'
+    );
     var updateSaveButton = function () {
       var unsaved = form.dataset.pendingChanges === 'true' || Array.from(controls).some(function (control) {
         if (control.tagName === 'SELECT') {
@@ -117,6 +159,23 @@ document.addEventListener('DOMContentLoaded', function () {
     form.addEventListener('input', updateSaveButton);
     form.addEventListener('change', updateSaveButton);
     updateSaveButton();
+  });
+
+  document.querySelectorAll('[data-placement-table]').forEach(function (table) {
+    var rows = table.querySelectorAll('[data-placement-row]');
+    rows.forEach(function (row) {
+      var itemCheckbox = row.querySelector('[data-placement-item-select]');
+      var sectionSelect = row.querySelector('[data-placement-section]');
+      sectionSelect.addEventListener('change', function () {
+        if (!itemCheckbox.checked) { return; }
+        rows.forEach(function (selectedRow) {
+          var selectedCheckbox = selectedRow.querySelector('[data-placement-item-select]');
+          if (selectedCheckbox && selectedCheckbox.checked) {
+            selectedRow.querySelector('[data-placement-section]').value = sectionSelect.value;
+          }
+        });
+      });
+    });
   });
 
   document.querySelectorAll('[data-ingredient-row]').forEach(function (row) {
@@ -157,9 +216,8 @@ document.addEventListener('DOMContentLoaded', function () {
     });
   });
 
-  var recipeForms = document.querySelectorAll('form[data-track-unsaved]');
-  if (recipeForms.length > 0) {
-    var recipeForm = recipeForms[0];
+  var recipeForm = document.getElementById('recipe-edit-form');
+  if (recipeForm) {
     var stageButton = recipeForm.querySelector('[data-stage-ingredient]');
     var stageItem = recipeForm.querySelector('[data-stage-item]');
     var stageDefaultQty = recipeForm.querySelector('[data-stage-default-qty]');
@@ -397,6 +455,92 @@ document.addEventListener('DOMContentLoaded', function () {
     handle.addEventListener('pointercancel', clearDrag);
     handle.addEventListener('lostpointercapture', clearDrag);
   });
+
+  // Store route: reorder sections with a Pointer Events drag handle.
+  var storeRoute = document.querySelectorAll('[data-store-route]')[0];
+  if (storeRoute) {
+    var routeRows = Array.from(storeRoute.querySelectorAll('.store-route-row'));
+    routeRows.forEach(function (row) {
+      var handle = row.querySelector('.route-drag-handle');
+      var drag = null;
+
+      function clearRouteDrag() {
+        if (drag && drag.target) { drag.target.classList.remove('is-drop-target'); }
+        row.classList.remove('is-dragging');
+        drag = null;
+      }
+
+      function targetRouteRow(event) {
+        var element = document.elementFromPoint(event.clientX, event.clientY);
+        var target = element && element.closest('.store-route-row');
+        return target && target !== row ? target : null;
+      }
+
+      function saveRouteOrder() {
+        var ids = Array.from(storeRoute.querySelectorAll('.store-route-row'))
+          .map(function (routeRow) { return routeRow.dataset.sectionId; });
+        var body = new URLSearchParams();
+        body.set('csrf', storeRoute.dataset.csrf);
+        body.set('action', 'reorder_sections');
+        body.set('section_ids', JSON.stringify(ids));
+
+        fetch(storeRoute.dataset.url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: body.toString()
+        }).then(function (response) {
+          if (!response.ok) { throw new Error('Could not save the section order.'); }
+          Array.from(storeRoute.querySelectorAll('.store-route-row')).forEach(function (routeRow, index) {
+            var number = routeRow.querySelector('.route-number');
+            if (number) { number.textContent = String(index + 1); }
+          });
+        }).catch(function (error) {
+          alert(error.message);
+          window.location.reload();
+        });
+      }
+
+      handle.addEventListener('pointerdown', function (event) {
+        if (event.button !== 0 || !event.isPrimary) { return; }
+        drag = { id: event.pointerId, x: event.clientX, y: event.clientY, active: false, target: null };
+        handle.setPointerCapture(event.pointerId);
+      });
+      handle.addEventListener('pointermove', function (event) {
+        if (!drag || drag.id !== event.pointerId) { return; }
+        if (!drag.active && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 8) { return; }
+        drag.active = true;
+        row.classList.add('is-dragging');
+        var target = targetRouteRow(event);
+        if (target !== drag.target) {
+          if (drag.target) { drag.target.classList.remove('is-drop-target'); }
+          if (target) { target.classList.add('is-drop-target'); }
+          drag.target = target;
+        }
+        if (event.clientY < 48) { window.scrollBy(0, -12); }
+        if (event.clientY > window.innerHeight - 48) { window.scrollBy(0, 12); }
+      });
+      handle.addEventListener('pointerup', function (event) {
+        if (!drag || drag.id !== event.pointerId) { return; }
+        var originalPosition = Array.from(storeRoute.querySelectorAll('.store-route-row')).indexOf(row);
+        var target = drag.active ? targetRouteRow(event) : null;
+        var moved = false;
+        if (target) {
+          var targetRect = target.getBoundingClientRect();
+          if (event.clientY < targetRect.top + targetRect.height / 2) {
+            target.before(row);
+          } else {
+            target.after(row);
+          }
+          var newPosition = Array.from(storeRoute.querySelectorAll('.store-route-row')).indexOf(row);
+          moved = originalPosition !== newPosition;
+        }
+        clearRouteDrag();
+        if (moved) { saveRouteOrder(); }
+      });
+      handle.addEventListener('pointercancel', clearRouteDrag);
+      handle.addEventListener('lostpointercapture', clearRouteDrag);
+    });
+  }
 
   // Shopping view: checkbox posts state change in the background.
   var showChecked = document.getElementById('shop-show-checked');

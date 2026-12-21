@@ -123,6 +123,7 @@ table.grid th, table.grid td {
   vertical-align: top;
 }
 table.grid th { background: #ecefe8; }
+table.grid .placement-select-column { width: 3rem; }
 .items-table { overflow-x: auto; }
 .item-actions { display: flex; gap: 0.4rem; width: max-content; }
 .recipe-ingredients-table .default-quantity-column { width: 6rem; font-size: 0.8rem; }
@@ -249,6 +250,12 @@ table.grid th { background: #ecefe8; }
 
 /* ---------- Utility ---------- */
 .actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.route-actions { flex-wrap: nowrap; white-space: nowrap; }
+.route-drag-handle { touch-action: none; cursor: grab; margin-right: 0.35rem; }
+.route-drag-handle:active { cursor: grabbing; }
+.route-number { min-width: 1.25rem; display: inline-block; }
+.store-route-row.is-dragging { opacity: 0.55; }
+.store-route-row.is-drop-target { outline: 2px solid var(--amber); outline-offset: -2px; }
 .tag-chip {
   display: inline-block;
   padding: 0.1rem 0.55rem;

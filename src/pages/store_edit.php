@@ -3,6 +3,40 @@ declare(strict_types=1);
 
 $db = account_db();
 $storeId = (int)($_GET['id'] ?? 0);
+$sortColumns = [
+    'item' => 'i.name',
+    'category' => 'c.name',
+    'section' => 'ss.name',
+];
+$sorts = [];
+$seenSorts = [];
+$requestedSort = $_GET['sort'] ?? null;
+if (is_string($requestedSort)) {
+    foreach (explode(',', $requestedSort) as $sortToken) {
+        $parts = explode(':', $sortToken, 2);
+        $column = $parts[0];
+        $direction = $parts[1] ?? ($_GET['direction'] ?? 'asc');
+        if (
+            array_key_exists($column, $sortColumns)
+            && is_string($direction)
+            && in_array(strtolower($direction), ['asc', 'desc'], true)
+            && !isset($seenSorts[$column])
+        ) {
+            $seenSorts[$column] = true;
+            $sorts[] = ['column' => $column, 'direction' => strtolower($direction)];
+        }
+    }
+}
+$sortQuery = implode(',', array_map(
+    static fn(array $sort): string => $sort['column'] . ':' . $sort['direction'],
+    $sorts
+));
+$filterParams = array_filter([
+    'id' => $storeId,
+    'cat' => $_GET['cat'] ?? null,
+    'section' => $_GET['section'] ?? null,
+    'sort' => $sortQuery,
+], static fn($value) => $value !== null && $value !== '');
 $store = db_row($db, 'SELECT * FROM stores WHERE id = ?', [$storeId]);
 if ($store === null) {
     flash('error', 'Store not found.');
@@ -22,26 +56,49 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 [$storeId, trim($_POST['name'] ?? ''), $max + 1]);
             flash('ok', 'Section added.');
         } elseif ($action === 'rename_section') {
+            $sectionName = trim($_POST['name'] ?? '');
+            if ($sectionName === '') {
+                flash('error', 'Section name cannot be empty.');
+                redirect('store', array_filter([
+                    'id' => $storeId,
+                    'cat' => $_GET['cat'] ?? null,
+                    'section' => $_GET['section'] ?? null,
+                    'sort' => $sortQuery,
+                ]));
+            }
             db_exec($db, 'UPDATE store_sections SET name = ? WHERE id = ? AND store_id = ?',
-                [trim($_POST['name'] ?? ''), (int)$_POST['section_id'], $storeId]);
+                [$sectionName, (int)$_POST['section_id'], $storeId]);
             flash('ok', 'Section renamed.');
         } elseif ($action === 'delete_section') {
             db_exec($db, 'DELETE FROM store_sections WHERE id = ? AND store_id = ?',
                 [(int)$_POST['section_id'], $storeId]);
             flash('ok', 'Section deleted.');
-        } elseif ($action === 'move_section') {
-            // Swap sort_order with the neighbour in the chosen direction.
-            $sections = db_all($db,
-                'SELECT id, sort_order FROM store_sections WHERE store_id = ? ORDER BY sort_order, id', [$storeId]);
-            $idx = array_search((int)$_POST['section_id'], array_map(fn($s) => (int)$s['id'], $sections), true);
-            $swap = $idx === false ? false : ($_POST['dir'] === 'up' ? $idx - 1 : $idx + 1);
-            if ($idx !== false && $swap >= 0 && $swap < count($sections)) {
-                // Normalise sort orders to row positions first, then swap.
-                foreach ($sections as $i => $s) {
-                    db_exec($db, 'UPDATE store_sections SET sort_order = ? WHERE id = ?', [$i + 1, (int)$s['id']]);
+        } elseif ($action === 'reorder_sections') {
+            $orderedIds = json_decode($_POST['section_ids'] ?? '', true);
+            if (!is_array($orderedIds)) {
+                flash('error', 'Could not reorder sections.');
+            } else {
+                $orderedIds = array_map('intval', $orderedIds);
+                $sections = db_all($db,
+                    'SELECT id FROM store_sections WHERE store_id = ?',
+                    [$storeId]);
+                $existingIds = array_map(fn(array $section): int => (int)$section['id'], $sections);
+                $sortedOrdered = $orderedIds;
+                $sortedExisting = $existingIds;
+                sort($sortedOrdered);
+                sort($sortedExisting);
+                if (count($orderedIds) !== count(array_unique($orderedIds))
+                    || $sortedOrdered !== $sortedExisting) {
+                    flash('error', 'Could not reorder sections.');
+                } else {
+                    $db->beginTransaction();
+                    foreach ($orderedIds as $position => $sectionId) {
+                        db_exec($db,
+                            'UPDATE store_sections SET sort_order = ? WHERE id = ? AND store_id = ?',
+                            [$position + 1, $sectionId, $storeId]);
+                    }
+                    $db->commit();
                 }
-                db_exec($db, 'UPDATE store_sections SET sort_order = ? WHERE id = ?', [$swap + 1, (int)$sections[$idx]['id']]);
-                db_exec($db, 'UPDATE store_sections SET sort_order = ? WHERE id = ?', [$idx + 1, (int)$sections[$swap]['id']]);
             }
         } elseif ($action === 'place_items') {
             foreach ((array)($_POST['placement'] ?? []) as $itemId => $sectionId) {
@@ -61,30 +118,84 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flash('error', str_contains($ex->getMessage(), 'Duplicate')
             ? 'That name is already in use.' : 'Database error: ' . $ex->getMessage());
     }
-    redirect('store', array_filter(['id' => $storeId, 'cat' => $_GET['cat'] ?? null]));
+    redirect('store', array_filter([
+        'id' => $storeId,
+        'cat' => $_GET['cat'] ?? null,
+        'section' => $_GET['section'] ?? null,
+        'sort' => $sortQuery,
+    ]));
 }
 
 $sections = db_all($db,
     'SELECT * FROM store_sections WHERE store_id = ? ORDER BY sort_order, id', [$storeId]);
 $categories = db_all($db, 'SELECT * FROM categories ORDER BY sort_order, name');
 $filterCat = ($_GET['cat'] ?? '') !== '' ? (int)$_GET['cat'] : null;
+$filterUnplaced = ($_GET['section'] ?? '') === 'unplaced';
+$filterSection = ($_GET['section'] ?? '') !== '' && !$filterUnplaced
+    ? (int)$_GET['section'] : null;
 
 $sql = 'SELECT i.id, i.name, c.name AS category_name, ip.section_id
         FROM items i
         LEFT JOIN categories c ON c.id = i.category_id
         LEFT JOIN item_placements ip ON ip.item_id = i.id AND ip.store_id = ?
+        LEFT JOIN store_sections ss ON ss.id = ip.section_id AND ss.store_id = ip.store_id
         WHERE i.active = 1';
 $params = [$storeId];
 if ($filterCat !== null) { $sql .= ' AND i.category_id = ?'; $params[] = $filterCat; }
-$sql .= ' ORDER BY c.sort_order IS NULL, c.sort_order, i.name';
+if ($filterUnplaced) {
+    $sql .= ' AND ip.section_id IS NULL';
+} elseif ($filterSection !== null) {
+    $sql .= ' AND ip.section_id = ?';
+    $params[] = $filterSection;
+}
+$orderClauses = [];
+foreach ($sorts as $sort) {
+    $orderClauses[] = $sortColumns[$sort['column']] . ' ' . strtoupper($sort['direction']);
+}
+$orderClauses[] = 'i.name ASC';
+if (!$sorts) {
+    $orderClauses = ['c.sort_order IS NULL', 'c.sort_order', 'i.name ASC'];
+}
+$sql .= ' ORDER BY ' . implode(', ', $orderClauses);
 $items = db_all($db, $sql, $params);
+
+$sortHeader = static function (string $column, string $label) use ($filterParams, $sorts): string {
+    $nextSorts = $sorts;
+    $selectedSort = ['column' => $column, 'direction' => 'asc'];
+    foreach ($nextSorts as $index => $sort) {
+        if ($sort['column'] === $column) {
+            $selectedSort['direction'] = $sort['direction'] === 'asc' ? 'desc' : 'asc';
+            unset($nextSorts[$index]);
+            break;
+        }
+    }
+    array_unshift($nextSorts, $selectedSort);
+    $nextSorts = array_values($nextSorts);
+    $nextSortQuery = implode(',', array_map(
+        static fn(array $sort): string => $sort['column'] . ':' . $sort['direction'],
+        $nextSorts
+    ));
+    $query = array_merge($filterParams, ['sort' => $nextSortQuery]);
+    $indicator = '';
+    foreach ($sorts as $index => $sort) {
+        if ($sort['column'] === $column) {
+            $indicator = ' <span class="small muted">(' . ($index + 1) . '&nbsp;'
+                . ($sort['direction'] === 'desc' ? '&darr;' : '&uarr;') . ')</span>';
+            break;
+        }
+    }
+    return '<a data-store-scroll href="' . e(url('store', $query)) . '">' . e($label) . $indicator . '</a>';
+};
+$sortAria = static fn(string $column): string => ($sorts[0]['column'] ?? '') === $column
+    ? (($sorts[0]['direction'] ?? 'asc') === 'asc' ? 'ascending' : 'descending')
+    : 'none';
 
 page_header('Store route: ' . $store['name'], 'stores');
 ?>
 <p><a href="<?= e(url('stores')) ?>">← All stores</a></p>
 
 <div class="card">
-  <form method="post" class="form-row">
+  <form method="post" class="form-row" data-store-scroll>
     <?= csrf_field() ?>
     <input type="hidden" name="action" value="rename">
     <div><label>Store name</label><input type="text" name="name" value="<?= e($store['name']) ?>" required></div>
@@ -94,21 +205,31 @@ page_header('Store route: ' . $store['name'], 'stores');
 
 <div class="card">
   <h2>Route (sections in shopping order)</h2>
-  <table class="grid" style="max-width: 36rem;">
+  <table class="grid" style="max-width: 44rem;" data-store-route
+         data-url="<?= e(url('store', ['id' => $storeId])) ?>"
+         data-csrf="<?= e(csrf_token()) ?>">
     <tr><th>#</th><th>Section / aisle</th><th></th></tr>
     <?php foreach ($sections as $i => $sec): ?>
-      <tr>
-        <td><?= $i + 1 ?></td>
-        <td><?= e($sec['name']) ?></td>
-        <td class="actions">
-          <form method="post" class="inline-form">
+      <tr class="store-route-row" data-section-id="<?= (int)$sec['id'] ?>">
+        <td>
+          <button type="button" class="route-drag-handle btn-small btn-quiet"
+                  aria-label="Drag <?= e($sec['name']) ?> to reorder"
+                  title="Drag to reorder">☰</button>
+          <span class="route-number"><?= $i + 1 ?></span>
+        </td>
+        <td>
+          <input type="text" name="name" value="<?= e($sec['name']) ?>" required
+                 form="rename-section-<?= (int)$sec['id'] ?>"
+                 aria-label="Section / aisle name">
+        </td>
+        <td class="actions route-actions">
+          <form method="post" id="rename-section-<?= (int)$sec['id'] ?>" class="inline-form" data-store-scroll>
             <?= csrf_field() ?>
-            <input type="hidden" name="action" value="move_section">
-            <input type="hidden" name="section_id" value="<?= $sec['id'] ?>">
-            <button name="dir" value="up" class="btn-small btn-quiet" <?= $i === 0 ? 'disabled' : '' ?>>↑</button>
-            <button name="dir" value="down" class="btn-small btn-quiet" <?= $i === count($sections) - 1 ? 'disabled' : '' ?>>↓</button>
+            <input type="hidden" name="action" value="rename_section">
+            <input type="hidden" name="section_id" value="<?= (int)$sec['id'] ?>">
+            <button type="submit" class="btn-small btn-quiet">Rename</button>
           </form>
-          <form method="post" class="inline-form">
+          <form method="post" class="inline-form" data-store-scroll>
             <?= csrf_field() ?>
             <input type="hidden" name="action" value="delete_section">
             <input type="hidden" name="section_id" value="<?= $sec['id'] ?>">
@@ -120,7 +241,7 @@ page_header('Store route: ' . $store['name'], 'stores');
     <?php endforeach; ?>
     <?php if (!$sections): ?><tr><td colspan="3" class="muted">No sections yet — add the aisles in the order you walk them.</td></tr><?php endif; ?>
   </table>
-  <form method="post" class="form-row">
+  <form method="post" class="form-row" data-store-scroll>
     <?= csrf_field() ?>
     <input type="hidden" name="action" value="add_section">
     <div><label>New section</label><input type="text" name="name" required placeholder="e.g. Produce"></div>
@@ -130,9 +251,11 @@ page_header('Store route: ' . $store['name'], 'stores');
 
 <div class="card">
   <h2>Item placement</h2>
-  <form method="get" class="form-row" data-autosubmit>
+<p class="muted small">Select multiple items, then change one selected item's section to update them together.</p>
+  <form method="get" class="form-row" data-autosubmit data-store-scroll>
     <input type="hidden" name="p" value="store">
     <input type="hidden" name="id" value="<?= $storeId ?>">
+    <input type="hidden" name="sort" value="<?= e($sortQuery) ?>">
     <div>
       <label for="cat">Category</label>
       <select name="cat" id="cat">
@@ -142,22 +265,41 @@ page_header('Store route: ' . $store['name'], 'stores');
         <?php endforeach; ?>
       </select>
     </div>
+    <div>
+      <label for="section">Store section</label>
+      <select name="section" id="section">
+        <option value="">All</option>
+        <option value="unplaced" <?= $filterUnplaced ? 'selected' : '' ?>>Not Placed</option>
+        <?php foreach ($sections as $section): ?>
+          <option value="<?= (int)$section['id'] ?>" <?= $filterSection === (int)$section['id'] ? 'selected' : '' ?>><?= e($section['name']) ?></option>
+        <?php endforeach; ?>
+      </select>
+    </div>
   </form>
 
   <?php if (!$sections): ?>
     <p class="muted">Add sections first, then place items.</p>
   <?php else: ?>
-    <form method="post">
+    <form method="post" data-store-scroll data-track-unsaved>
       <?= csrf_field() ?>
       <input type="hidden" name="action" value="place_items">
-      <table class="grid" style="max-width: 44rem;">
-        <tr><th>Item</th><th>Category</th><th>Section in this store</th></tr>
+      <table class="grid" style="max-width: 44rem;" data-placement-table>
+        <tr>
+          <th scope="col" class="placement-select-column" aria-label="Select items" title="Select items">Sel.</th>
+          <th aria-sort="<?= e($sortAria('item')) ?>"><?= $sortHeader('item', 'Item') ?></th>
+          <th aria-sort="<?= e($sortAria('category')) ?>"><?= $sortHeader('category', 'Category') ?></th>
+          <th aria-sort="<?= e($sortAria('section')) ?>"><?= $sortHeader('section', 'Section in this store') ?></th>
+        </tr>
         <?php foreach ($items as $item): ?>
-          <tr>
+          <tr data-placement-row>
+            <td class="placement-select-column">
+              <input type="checkbox" data-placement-item-select data-unsaved-ignore
+                     aria-label="Select <?= e($item['name']) ?>">
+            </td>
             <td><?= e($item['name']) ?></td>
             <td class="small muted"><?= e($item['category_name'] ?? '—') ?></td>
             <td>
-              <select name="placement[<?= $item['id'] ?>]">
+              <select name="placement[<?= $item['id'] ?>]" data-placement-section>
                 <option value="">— not placed —</option>
                 <?php foreach ($sections as $sec): ?>
                   <option value="<?= $sec['id'] ?>" <?= (int)$item['section_id'] === (int)$sec['id'] ? 'selected' : '' ?>><?= e($sec['name']) ?></option>
@@ -167,7 +309,7 @@ page_header('Store route: ' . $store['name'], 'stores');
           </tr>
         <?php endforeach; ?>
       </table>
-      <p><button type="submit">Save placements</button></p>
+      <p><button type="submit" data-unsaved-save>Save placements</button></p>
     </form>
   <?php endif; ?>
 </div>
