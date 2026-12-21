@@ -13,3 +13,7 @@
 /opt/lampp/bin/mysql -h 127.0.0.1 -u root grocery_template  < sql/migrations/006_item_details_and_shopping_quantities.sql
 
 /opt/lampp/bin/mysql -h 127.0.0.1 -u root grocery_acct_dev < sql/migrations/006_item_details_and_shopping_quantities.sql
+
+/opt/lampp/bin/mysql -h 127.0.0.1 -u root grocery_template  < sql/migrations/007_add_items_keeps_for.sql
+
+/opt/lampp/bin/mysql -h 127.0.0.1 -u root grocery_acct_dev < sql/migrations/007_add_items_keeps_for.sql

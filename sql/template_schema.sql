@@ -86,6 +86,7 @@ CREATE TABLE items (
     default_qty  DECIMAL(10,3) NULL,
     default_unit VARCHAR(30)   NULL,
     details      VARCHAR(255)  NULL,
+    keeps_for    INT           NULL DEFAULT NULL,   -- days; null means unlimited
     active       TINYINT(1)    NOT NULL DEFAULT 1,
     stocked      TINYINT(1)    NOT NULL DEFAULT 0,  -- keep-in-stock staple: suggested on every list
     PRIMARY KEY (id),

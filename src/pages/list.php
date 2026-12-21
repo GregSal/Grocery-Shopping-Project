@@ -221,12 +221,12 @@ $suggestions = [];
 $suggestionGroups = [];
 if ($list !== null) {
     $entries = expand_menu($db, $start, $days);
-    $recipeUses = []; // recipe_id => [day names...]
+    $recipeUses = []; // recipe_id => [meal dates...]
     foreach ($entries as $entry) {
         if ($entry['skipped'] || $entry['is_leftover'] || $entry['recipe_id'] === null) {
             continue;
         }
-        $recipeUses[$entry['recipe_id']][] = $entry['date']->format('l');
+        $recipeUses[$entry['recipe_id']][] = $entry['date'];
     }
 
     $onList = [];
@@ -243,15 +243,24 @@ if ($list !== null) {
         $ph = rtrim(str_repeat('?,', count($recipeIds)), ',');
         $lines = db_all($db,
             "SELECT ri.item_id, ri.details, ri.recipe_id,
-                    i.name AS item_name, r.name AS recipe_name
+                    i.name AS item_name, i.keeps_for, r.name AS recipe_name
              FROM recipe_items ri
              JOIN items i ON i.id = ri.item_id
              JOIN recipes r ON r.id = ri.recipe_id
              WHERE ri.recipe_id IN ($ph)", $recipeIds);
 
+        $today = new DateTimeImmutable('today');
         foreach ($lines as $line) {
             $itemId = (int)$line['item_id'];
-            $recipeUsesForItem = array_values(array_unique($recipeUses[(int)$line['recipe_id']]));
+            $keepsFor = $line['keeps_for'] !== null ? (int)$line['keeps_for'] : null;
+            $eligibleDates = array_filter($recipeUses[(int)$line['recipe_id']],
+                static fn(DateTimeImmutable $date): bool => menu_date_within_keep_window($date, $today, $keepsFor));
+            if (!$eligibleDates) {
+                continue;
+            }
+            $recipeUsesForItem = array_values(array_unique(array_map(
+                static fn(DateTimeImmutable $date): string => $date->format('l'), $eligibleDates
+            )));
             if (!isset($suggestions[$itemId])) {
                 $suggestions[$itemId] = [
                     'item_id'   => $itemId,
@@ -351,7 +360,7 @@ if ($list !== null) {
 }
 
 $listLines = $list === null ? [] : db_all($db,
-    'SELECT sli.*, i.name AS item_name, r.name AS recipe_name
+    'SELECT sli.*, i.name AS item_name, i.keeps_for, r.name AS recipe_name
      FROM shopping_list_items sli
      LEFT JOIN items i ON i.id = sli.item_id
      LEFT JOIN recipes r ON r.id = sli.recipe_id
@@ -506,7 +515,7 @@ if ($list === null): ?>
   </h2>
   <table class="grid">
     <tr>
-      <th>Item</th><th>Default Quantity</th><th>Details</th><th>Source</th>
+      <th>Item</th><th>Default Quantity</th><th>Details</th><th>Keeps for (days)</th><th>Source</th>
       <th>
         <form method="post" class="inline-form">
           <?= csrf_field() ?>
@@ -529,6 +538,7 @@ if ($list === null): ?>
                    aria-label="Details for <?= e($line['item_name'] ?? $line['name_text']) ?>" placeholder="Amount, brand, or specifics">
           </form>
         </td>
+        <td><?= e($line['keeps_for'] !== null ? (string)$line['keeps_for'] : '') ?></td>
         <td class="small muted"><?php
           if ($line['source'] === 'menu') {
               echo 'menu' . ($line['recipe_name'] ? ': ' . e($line['recipe_name']) : '');
@@ -546,7 +556,7 @@ if ($list === null): ?>
         </td>
       </tr>
     <?php endforeach; ?>
-    <?php if (!$needed): ?><tr><td colspan="5" class="muted">Nothing on the list yet.</td></tr><?php endif; ?>
+    <?php if (!$needed): ?><tr><td colspan="6" class="muted">Nothing on the list yet.</td></tr><?php endif; ?>
   </table>
 
   <?php if ($skipped): ?>

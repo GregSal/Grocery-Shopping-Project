@@ -38,6 +38,13 @@ function enabled_meal_times(PDO $db): array
     return db_all($db, 'SELECT * FROM meal_times WHERE enabled = 1 ORDER BY sort_order, name');
 }
 
+/** Whether a meal date is within an item's keeping window, measured from today. */
+function menu_date_within_keep_window(DateTimeImmutable $date, DateTimeImmutable $today, ?int $keepsFor): bool
+{
+    $days = (int)$today->setTime(0, 0)->diff($date->setTime(0, 0))->format('%r%a');
+    return $days >= 0 && ($keepsFor === null || $days <= $keepsFor);
+}
+
 /**
  * Expand the rotation over a real date range.
  * Returns one entry per (date, enabled meal time) with any planned recipe,

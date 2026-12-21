@@ -13,13 +13,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $qtyInput = $_POST['default_qty'] ?? '';
             $unitInput = $_POST['default_unit'] ?? '';
             $detailsInput = $_POST['details'] ?? '';
-            if (!is_string($qtyInput) || !is_string($unitInput) || !is_string($detailsInput)) {
-                flash('error', 'Invalid default quantity, unit, or details.');
+            $keepsForInput = $_POST['keeps_for'] ?? '';
+            if (!is_string($qtyInput) || !is_string($unitInput) || !is_string($detailsInput)
+                || !is_string($keepsForInput)) {
+                flash('error', 'Invalid default quantity, unit, details, or keeps-for value.');
                 redirect('items', $filterParams);
             }
             $qty = trim($qtyInput);
             $unit = trim($unitInput);
             $details = trim($detailsInput);
+            $keepsFor = trim($keepsForInput);
+            $normalizedKeepsFor = ltrim($keepsFor, '0');
+            if ($keepsFor !== '' && (!ctype_digit($keepsFor)
+                || strlen($normalizedKeepsFor) > 10
+                || (strlen($normalizedKeepsFor) === 10 && strcmp($normalizedKeepsFor, '2147483647') > 0))) {
+                flash('error', 'Keeps for must be a whole number of days from 0 to 2147483647, or blank.');
+                redirect('items', $filterParams);
+            }
             if ($qty !== '' && !preg_match('/^\d{1,7}(?:\.\d{1,3})?$/', $qty)) {
                 flash('error', 'Default quantity must be a non-negative number with up to 3 decimal places.');
                 redirect('items', $filterParams);
@@ -34,16 +44,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $qty === '' ? null : $qty,
                 $unit === '' ? null : $unit,
                 $details === '' ? null : $details,
+                $keepsFor === '' ? null : (int)$keepsFor,
             ];
             if ($action === 'add') {
                 db_exec($db,
-                    'INSERT INTO items (name, category_id, default_qty, default_unit, details, active, stocked)
-                     VALUES (?, ?, ?, ?, ?, 1, ?)',
+                    'INSERT INTO items (name, category_id, default_qty, default_unit, details, keeps_for, active, stocked)
+                     VALUES (?, ?, ?, ?, ?, ?, 1, ?)',
                     [...$values, isset($_POST['stocked']) ? 1 : 0]);
                 flash('ok', 'Item added.');
             } else {
                 db_exec($db,
-                    'UPDATE items SET name = ?, category_id = ?, default_qty = ?, default_unit = ?, details = ?, active = ?, stocked = ?
+                    'UPDATE items SET name = ?, category_id = ?, default_qty = ?, default_unit = ?, details = ?, keeps_for = ?, active = ?, stocked = ?
                      WHERE id = ?',
                     [...$values, isset($_POST['active']) ? 1 : 0, isset($_POST['stocked']) ? 1 : 0, (int)$_POST['id']]);
                 flash('ok', 'Item updated.');
@@ -127,6 +138,11 @@ page_header('Grocery items', 'items');
       <input type="text" name="details" maxlength="255">
     </div>
     <div>
+      <label>Keeps for (days)</label>
+      <input type="number" name="keeps_for" min="0" max="2147483647" step="1">
+      <span class="muted small">Blank means unlimited.</span>
+    </div>
+    <div>
       <label style="font-weight: normal;"><input type="checkbox" name="stocked"> keep stocked <span class="muted small">(suggest on every list)</span></label>
     </div>
     <div><button type="submit">Add</button></div>
@@ -135,7 +151,7 @@ page_header('Grocery items', 'items');
 
 <div class="items-table">
 <table class="grid">
-  <tr><th>Item</th><th>Category</th><th>Default quantity</th><th>Unit</th><th>Details</th><th>Stocked</th><th>Active</th><th></th></tr>
+  <tr><th>Item</th><th>Category</th><th>Default quantity</th><th>Unit</th><th>Details</th><th>Keeps for (days)</th><th>Stocked</th><th>Active</th><th></th></tr>
   <?php foreach ($items as $i): ?>
     <?php if ($editId === (int)$i['id']): ?>
       <tr data-item-row-id="<?= (int)$i['id'] ?>">
@@ -158,6 +174,7 @@ page_header('Grocery items', 'items');
         <td><input form="item-edit-<?= (int)$i['id'] ?>" type="number" name="default_qty" min="0" max="9999999.999" step="0.001" value="<?= e($i['default_qty'] !== null ? (string)$i['default_qty'] : '') ?>" style="max-width: 8rem;"></td>
         <td><input form="item-edit-<?= (int)$i['id'] ?>" type="text" name="default_unit" maxlength="30" value="<?= e($i['default_unit'] ?? '') ?>" style="max-width: 8rem;"></td>
         <td><input form="item-edit-<?= (int)$i['id'] ?>" type="text" name="details" maxlength="255" value="<?= e($i['details'] ?? '') ?>"></td>
+        <td><input form="item-edit-<?= (int)$i['id'] ?>" type="number" name="keeps_for" min="0" max="2147483647" step="1" value="<?= e($i['keeps_for'] !== null ? (string)$i['keeps_for'] : '') ?>" style="max-width: 8rem;"></td>
         <td><input form="item-edit-<?= (int)$i['id'] ?>" type="checkbox" name="stocked" <?= $i['stocked'] ? 'checked' : '' ?>></td>
         <td><input form="item-edit-<?= (int)$i['id'] ?>" type="checkbox" name="active" <?= $i['active'] ? 'checked' : '' ?>></td>
         <td>
@@ -174,6 +191,7 @@ page_header('Grocery items', 'items');
         <td><?= e(format_default_qty($i['default_qty'] !== null ? (float)$i['default_qty'] : null, null)) ?></td>
         <td><?= e($i['default_unit'] ?? '') ?></td>
         <td><?= e($i['details'] ?? '') ?></td>
+        <td><?= e($i['keeps_for'] !== null ? (string)$i['keeps_for'] : '') ?></td>
         <td><?= $i['stocked'] ? 'yes' : '<span class="muted">—</span>' ?></td>
         <td><?= $i['active'] ? 'yes' : '<span class="muted">no</span>' ?></td>
         <td>
@@ -190,7 +208,7 @@ page_header('Grocery items', 'items');
       </tr>
     <?php endif; ?>
   <?php endforeach; ?>
-  <?php if (!$items): ?><tr><td colspan="8" class="muted">No items yet.</td></tr><?php endif; ?>
+  <?php if (!$items): ?><tr><td colspan="9" class="muted">No items yet.</td></tr><?php endif; ?>
 </table>
 </div>
 <?php

@@ -21,12 +21,18 @@ A PHP + MariaDB web app for household grocery management:
    needed when the field loses focus. After a suggestion is updated, the page
    returns to that suggestion, or the next one if it is no longer visible.
    The Review List shows the selected date range; changes to item details save
-   when the field loses focus and return to the same list row.
+   when the field loses focus and return to the same list row. It also shows
+   each catalog item's "Keeps for" value in days, when set.
+   Menu ingredients are suggested only for meals from today onward that fall
+   within the item's keeping time, measured from today. An empty value means
+   no limit, and zero means the meal must be today. Stocked items, existing
+   selections, and Show all remain visible regardless of this limit.
 3. **Sorted shopping view** — the list ordered by your route through a chosen
    store (sections/aisles in walking order), phone-friendly with tap-to-check.
 4. **Items** — editing, saving, or cancelling returns to the item row while
    retaining the current category and search filters. If a saved item no longer
    matches the filters, the page returns to the former next item if still visible.
+   Set "Keeps for" to a whole number of days, or leave it blank for no limit.
 5. **Recipes** — deleting a recipe retains the current filters and returns to a
    neighboring recipe.
 6. **Stores** — duplicate a store with a new name to copy its ordered route
@@ -212,6 +218,9 @@ apache/            local Apache alias snippet
   details fields and shopping-list quantity consolidation, run
   `sql/migrations/006_item_details_and_shopping_quantities.sql` against the
   template and every account database after migration 005 and before deploying.
+  For item keeping times, run `sql/migrations/007_add_items_keeps_for.sql`
+  against the template and every account database after migration 006 and
+  before deploying. Existing items default to no limit.
   A freshly loaded template schema already includes the updated structure.
   (Planned future extensions — brands with required/preferred/cheapest
   levels, price tracking per item/store, unit conversions, richer route
