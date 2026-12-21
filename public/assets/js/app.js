@@ -97,9 +97,9 @@ document.addEventListener('DOMContentLoaded', function () {
   document.querySelectorAll('form[data-track-unsaved]').forEach(function (form) {
     var saveButton = form.querySelector('[data-unsaved-save]');
     var saveLabel = saveButton.textContent.trim();
-    var controls = form.querySelectorAll('input:not([type="hidden"]), select');
+    var controls = form.querySelectorAll('input:not([type="hidden"]), select, textarea');
     var updateSaveButton = function () {
-      var unsaved = Array.from(controls).some(function (control) {
+      var unsaved = form.dataset.pendingChanges === 'true' || Array.from(controls).some(function (control) {
         if (control.tagName === 'SELECT') {
           var defaultOption = Array.from(control.options).find(function (option) {
             return option.defaultSelected;
@@ -117,6 +117,132 @@ document.addEventListener('DOMContentLoaded', function () {
     form.addEventListener('input', updateSaveButton);
     form.addEventListener('change', updateSaveButton);
     updateSaveButton();
+  });
+
+  document.querySelectorAll('[data-ingredient-row]').forEach(function (row) {
+    var editButton = row.querySelector('[data-ingredient-edit]');
+    var editFields = row.querySelectorAll('[data-ingredient-edit-field]');
+    var displayFields = row.querySelectorAll('[data-ingredient-item-display], [data-ingredient-details-display]');
+    editButton.addEventListener('click', function () {
+      var editing = editButton.getAttribute('aria-pressed') === 'true';
+      editFields.forEach(function (field) {
+        if (editing) {
+          if (field.tagName === 'SELECT') {
+            Array.from(field.options).forEach(function (option) {
+              option.selected = option.defaultSelected;
+            });
+          } else {
+            field.value = field.defaultValue;
+          }
+        }
+        field.disabled = editing;
+        field.hidden = editing;
+      });
+      displayFields.forEach(function (field) { field.hidden = !editing; });
+      editButton.setAttribute('aria-pressed', String(!editing));
+      editButton.textContent = editing ? 'Edit' : 'Cancel edit';
+      editFields.forEach(function (field) {
+        field.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    });
+
+    var removeButton = row.querySelector('[data-ingredient-remove]');
+    var removalCheckbox = row.querySelector('[data-ingredient-removal]');
+    removeButton.addEventListener('click', function () {
+      removalCheckbox.checked = !removalCheckbox.checked;
+      row.classList.toggle('ingredient-row-removing', removalCheckbox.checked);
+      removeButton.setAttribute('aria-pressed', String(removalCheckbox.checked));
+      removeButton.textContent = removalCheckbox.checked ? 'Undo remove' : 'Remove';
+      removalCheckbox.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  });
+
+  var recipeForms = document.querySelectorAll('form[data-track-unsaved]');
+  if (recipeForms.length > 0) {
+    var recipeForm = recipeForms[0];
+    var stageButton = recipeForm.querySelector('[data-stage-ingredient]');
+    var stageItem = recipeForm.querySelector('[data-stage-item]');
+    var stageDefaultQty = recipeForm.querySelector('[data-stage-default-qty]');
+    var stageNewItem = recipeForm.querySelector('[data-stage-new-item]');
+    var stageDetails = recipeForm.querySelector('#pending-details');
+    var stageMessage = recipeForm.querySelector('[data-stage-message]');
+    var ingredientRows = recipeForm.querySelector('[data-ingredient-rows]');
+    var emptyIngredientRow = ingredientRows.querySelector('[data-empty-ingredient-row]');
+    var rowTemplate = recipeForm.querySelector('#staged-ingredient-row-template');
+    var nextAdditionIndex = 0;
+
+    var updateStageDefaultQuantity = function () {
+      var selectedOption = stageItem.options[stageItem.selectedIndex];
+      var defaultQty = stageItem.value && selectedOption ? selectedOption.dataset.defaultQty : '';
+      stageDefaultQty.textContent = defaultQty ? 'Default quantity: ' + defaultQty : '';
+      stageDefaultQty.hidden = !defaultQty;
+    };
+
+    stageItem.addEventListener('change', updateStageDefaultQuantity);
+    updateStageDefaultQuantity();
+
+    var updatePendingChanges = function () {
+      recipeForm.dataset.pendingChanges = String(
+        ingredientRows.querySelector('[data-staged-ingredient-row]') !== null
+      );
+      recipeForm.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+
+    stageButton.addEventListener('click', function () {
+      var selectedOption = stageItem.options[stageItem.selectedIndex];
+      var itemId = stageItem.value;
+      var newItemName = stageNewItem.value.trim();
+      var details = stageDetails.value.trim();
+      if (!itemId && !newItemName) {
+        stageMessage.textContent = 'Pick an item or type a new item name.';
+        return;
+      }
+
+      var row = rowTemplate.content.firstElementChild.cloneNode(true);
+      var index = nextAdditionIndex++;
+      var stagedItemId = row.querySelector('[data-staged-item-id]');
+      var stagedNewItem = row.querySelector('[data-staged-new-item]');
+      var stagedDetails = row.querySelector('[data-staged-details-value]');
+      stagedItemId.name = 'new_ingredients[' + index + '][item_id]';
+      stagedNewItem.name = 'new_ingredients[' + index + '][new_item]';
+      stagedDetails.name = 'new_ingredients[' + index + '][details]';
+      stagedItemId.value = itemId;
+      stagedNewItem.value = itemId ? '' : newItemName;
+      stagedDetails.value = details;
+      row.querySelector('[data-staged-item-name]').textContent = itemId
+        ? selectedOption.textContent.trim() : newItemName;
+      row.querySelector('[data-staged-default-qty]').textContent = itemId
+        ? selectedOption.dataset.defaultQty : '';
+      row.querySelector('[data-staged-details]').textContent = details;
+      emptyIngredientRow.hidden = true;
+      ingredientRows.appendChild(row);
+      stageItem.value = '';
+      stageNewItem.value = '';
+      stageDetails.value = '';
+      stageMessage.textContent = '';
+      [stageItem, stageNewItem, stageDetails].forEach(function (field) {
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+        field.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      updatePendingChanges();
+      row.querySelector('[data-discard-staged-ingredient]').addEventListener('click', function () {
+        row.remove();
+        emptyIngredientRow.hidden = ingredientRows.querySelector('[data-ingredient-row]') !== null
+          || ingredientRows.querySelector('[data-staged-ingredient-row]') !== null;
+        updatePendingChanges();
+      });
+    });
+  }
+
+  document.querySelectorAll('[data-default-qty-select]').forEach(function (select) {
+    var quantity = select.closest('tr').querySelector('[data-default-qty-display]');
+    var updateDefaultQuantity = function () {
+      var selectedOption = select.options[select.selectedIndex];
+      quantity.textContent = selectedOption ? selectedOption.dataset.defaultQty : '';
+    };
+
+    select.addEventListener('change', updateDefaultQuantity);
+    updateDefaultQuantity();
   });
 
   var menuFilterDialog = document.getElementById('menu-filter-dialog');
