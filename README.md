@@ -29,6 +29,8 @@ A PHP + MariaDB web app for household grocery management:
    matches the filters, the page returns to the former next item if still visible.
 5. **Recipes** — deleting a recipe retains the current filters and returns to a
    neighboring recipe.
+6. **Stores** — duplicate a store with a new name to copy its ordered route
+   and item placements. The original and copy can then be edited independently.
 
 Plain PHP (no framework, no Composer) + PDO/MariaDB + vanilla JS, so
 deployment is a file upload and a database import.

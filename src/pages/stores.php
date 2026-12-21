@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/../store_lib.php';
+
 $db = account_db();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -11,17 +13,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             db_exec($db, 'INSERT INTO stores (name, sort_order) VALUES (?, ?)',
                 [trim($_POST['name'] ?? ''), (int)($_POST['sort_order'] ?? 0)]);
             flash('ok', 'Store added.');
+        } elseif ($action === 'duplicate') {
+            $storeId = (int)($_POST['id'] ?? 0);
+            $name = $_POST['name'] ?? '';
+            if (!is_string($name)) {
+                throw new DomainException('Invalid store name.');
+            }
+            $_SESSION['duplicate_store'] = ['id' => $storeId, 'name' => $name];
+            duplicate_store($db, $storeId, $name);
+            unset($_SESSION['duplicate_store']);
+            flash('ok', 'Store duplicated.');
         } elseif ($action === 'delete') {
             db_exec($db, 'DELETE FROM stores WHERE id = ?', [(int)$_POST['id']]);
             flash('ok', 'Store deleted.');
         }
+    } catch (DomainException $ex) {
+        flash('error', $ex->getMessage());
     } catch (PDOException $ex) {
-        flash('error', str_contains($ex->getMessage(), 'Duplicate')
+        flash('error', str_contains($ex->getMessage(), 'Duplicate') || ($ex->errorInfo[1] ?? null) === 1062
             ? 'A store with that name already exists.' : 'Database error: ' . $ex->getMessage());
     }
     redirect('stores');
 }
 
+$duplicateStore = $_SESSION['duplicate_store'] ?? null;
+unset($_SESSION['duplicate_store']);
 $stores = db_all($db,
     'SELECT s.*,
             (SELECT COUNT(*) FROM store_sections ss WHERE ss.store_id = s.id) AS section_count,
@@ -56,6 +72,18 @@ page_header('Stores', 'stores');
           <button type="submit" class="btn-small btn-danger"
                   data-confirm="Delete store '<?= e($s['name']) ?>' with its sections and item placements?">Delete</button>
         </form>
+        <details <?= (int)($duplicateStore['id'] ?? 0) === (int)$s['id'] ? 'open' : '' ?>>
+          <summary class="btn btn-small btn-quiet">Duplicate</summary>
+          <form method="post">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="duplicate">
+            <input type="hidden" name="id" value="<?= (int)$s['id'] ?>">
+            <label for="duplicate-name-<?= (int)$s['id'] ?>">New store name</label>
+            <input id="duplicate-name-<?= (int)$s['id'] ?>" type="text" name="name" maxlength="80" required
+                   value="<?= e((int)($duplicateStore['id'] ?? 0) === (int)$s['id'] ? $duplicateStore['name'] : '') ?>">
+            <button type="submit" class="btn-small">Duplicate store</button>
+          </form>
+        </details>
       </td>
     </tr>
   <?php endforeach; ?>
