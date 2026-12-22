@@ -205,19 +205,20 @@ page_header('Store route: ' . $store['name'], 'stores');
 
 <div class="card">
   <h2>Route (sections in shopping order)</h2>
-  <table class="grid" style="max-width: 44rem;" data-store-route
+  <div class="table-scroll" role="region" aria-label="Store route" tabindex="0">
+  <table class="grid mobile-card-table" style="max-width: 44rem;" data-store-route
          data-url="<?= e(url('store', ['id' => $storeId])) ?>"
          data-csrf="<?= e(csrf_token()) ?>">
-    <tr><th>#</th><th>Section / aisle</th><th></th></tr>
+    <tr class="mobile-card-head"><th>#</th><th>Section / aisle</th><th></th></tr>
     <?php foreach ($sections as $i => $sec): ?>
       <tr class="store-route-row" data-section-id="<?= (int)$sec['id'] ?>">
-        <td>
+        <td data-label="Order">
           <button type="button" class="route-drag-handle btn-small btn-quiet"
                   aria-label="Drag <?= e($sec['name']) ?> to reorder"
                   title="Drag to reorder">☰</button>
           <span class="route-number"><?= $i + 1 ?></span>
         </td>
-        <td>
+        <td data-label="Section / aisle">
           <input type="text" name="name" value="<?= e($sec['name']) ?>" required
                  form="rename-section-<?= (int)$sec['id'] ?>"
                  aria-label="Section / aisle name">
@@ -241,6 +242,7 @@ page_header('Store route: ' . $store['name'], 'stores');
     <?php endforeach; ?>
     <?php if (!$sections): ?><tr><td colspan="3" class="muted">No sections yet — add the aisles in the order you walk them.</td></tr><?php endif; ?>
   </table>
+  </div>
   <form method="post" class="form-row" data-store-scroll>
     <?= csrf_field() ?>
     <input type="hidden" name="action" value="add_section">
@@ -283,8 +285,9 @@ page_header('Store route: ' . $store['name'], 'stores');
     <form method="post" data-store-scroll data-track-unsaved>
       <?= csrf_field() ?>
       <input type="hidden" name="action" value="place_items">
-      <table class="grid" style="max-width: 44rem;" data-placement-table>
-        <tr>
+      <div class="table-scroll" role="region" aria-label="Item placement" tabindex="0">
+      <table class="grid mobile-card-table" style="max-width: 44rem;" data-placement-table>
+        <tr class="mobile-sort-row">
           <th scope="col" class="placement-select-column" aria-label="Select items" title="Select items">Sel.</th>
           <th aria-sort="<?= e($sortAria('item')) ?>"><?= $sortHeader('item', 'Item') ?></th>
           <th aria-sort="<?= e($sortAria('category')) ?>"><?= $sortHeader('category', 'Category') ?></th>
@@ -296,10 +299,11 @@ page_header('Store route: ' . $store['name'], 'stores');
               <input type="checkbox" data-placement-item-select data-unsaved-ignore
                      aria-label="Select <?= e($item['name']) ?>">
             </td>
-            <td><?= e($item['name']) ?></td>
-            <td class="small muted"><?= e($item['category_name'] ?? '—') ?></td>
-            <td>
-              <select name="placement[<?= $item['id'] ?>]" data-placement-section>
+            <td data-label="Item"><?= e($item['name']) ?></td>
+            <td class="small muted" data-label="Category"><?= e($item['category_name'] ?? '—') ?></td>
+            <td data-label="Section">
+              <select name="placement[<?= $item['id'] ?>]" data-placement-section
+                      aria-label="Section for <?= e($item['name']) ?>">
                 <option value="">— not placed —</option>
                 <?php foreach ($sections as $sec): ?>
                   <option value="<?= $sec['id'] ?>" <?= (int)$item['section_id'] === (int)$sec['id'] ? 'selected' : '' ?>><?= e($sec['name']) ?></option>
@@ -309,6 +313,7 @@ page_header('Store route: ' . $store['name'], 'stores');
           </tr>
         <?php endforeach; ?>
       </table>
+      </div>
       <p><button type="submit" data-unsaved-save>Save placements</button></p>
     </form>
   <?php endif; ?>

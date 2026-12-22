@@ -433,8 +433,9 @@ if ($list === null): ?>
     <div class="suggestion-column-heading"><span>Keep In Stock</span></div>
   <?php endif; ?>
 
-  <?php foreach ($suggestionGroups as $group): ?>
-    <h3><?= e($group['name']) ?></h3>
+  <?php foreach ($suggestionGroups as $groupId => $group): ?>
+    <details class="suggestion-group" data-suggestion-group="<?= e((string)$groupId) ?>" open>
+    <summary><h3><?= e($group['name']) ?></h3> <span class="small muted">(<?= count($group['items']) ?>)</span></summary>
     <?php foreach ($group['items'] as $s): ?>
     <div class="suggestion suggestion-<?= e($s['state']) ?><?= !$s['stocked'] ? ' suggestion-not-stocked' : '' ?>"
          data-suggestion-item-id="<?= (int)$s['item_id'] ?>">
@@ -477,11 +478,15 @@ if ($list === null): ?>
         <input type="hidden" name="action" value="set_stocked">
         <input type="hidden" name="item_id" value="<?= $s['item_id'] ?>">
         <input type="hidden" name="stocked" value="0">
-        <input type="checkbox" name="stocked" value="1" aria-label="Keep <?= e($s['item_name']) ?> in stock"
-               <?= $s['stocked'] ? 'checked' : '' ?>>
+        <label>
+          <input type="checkbox" name="stocked" value="1" aria-label="Keep <?= e($s['item_name']) ?> in stock"
+                 <?= $s['stocked'] ? 'checked' : '' ?>>
+          <span class="suggestion-stocked-label">Stock</span>
+        </label>
       </form>
     </div>
     <?php endforeach; ?>
+    </details>
   <?php endforeach; ?>
 </div>
 
@@ -513,7 +518,8 @@ if ($list === null): ?>
     Review List
     <span class="heading-meta"><?= e($listDateRange) ?> — <?= count($needed) ?> item<?= count($needed) === 1 ? '' : 's' ?></span>
   </h2>
-  <table class="grid">
+  <div class="table-scroll" role="region" aria-label="Review List" tabindex="0">
+  <table class="grid review-list-table">
     <tr>
       <th>Item</th><th>Default Quantity</th><th>Details</th><th>Keeps for (days)</th><th>Source</th>
       <th>
@@ -527,9 +533,10 @@ if ($list === null): ?>
     </tr>
     <?php foreach ($needed as $line): ?>
       <tr data-list-line-id="<?= (int)$line['id'] ?>">
-        <td><?= e($line['item_name'] ?? $line['name_text']) ?><?= $line['state'] === 'in_cart' ? ' <span class="tag-chip">in cart</span>' : '' ?></td>
-        <td><?= e($line['qty_text'] ?? '') ?></td>
+        <td><span class="review-label">Item: </span><?= e($line['item_name'] ?? $line['name_text']) ?><?= $line['state'] === 'in_cart' ? ' <span class="tag-chip">in cart</span>' : '' ?></td>
+        <td><span class="review-label">Default quantity: </span><?= e($line['qty_text'] ?? '') ?></td>
         <td>
+          <span class="review-label">Details:</span>
           <form method="post" class="form-row" data-list-line-details data-autosubmit>
             <?= csrf_field() ?>
             <input type="hidden" name="action" value="save_details">
@@ -538,8 +545,8 @@ if ($list === null): ?>
                    aria-label="Details for <?= e($line['item_name'] ?? $line['name_text']) ?>" placeholder="Amount, brand, or specifics">
           </form>
         </td>
-        <td><?= e($line['keeps_for'] !== null ? (string)$line['keeps_for'] : '') ?></td>
-        <td class="small muted"><?php
+        <td><span class="review-label">Keeps for (days): </span><?= e($line['keeps_for'] !== null ? (string)$line['keeps_for'] : '') ?></td>
+        <td class="small muted"><span class="review-label">Source: </span><?php
           if ($line['source'] === 'menu') {
               echo 'menu' . ($line['recipe_name'] ? ': ' . e($line['recipe_name']) : '');
           } else {
@@ -551,13 +558,15 @@ if ($list === null): ?>
             <?= csrf_field() ?>
             <input type="hidden" name="action" value="remove_line">
             <input type="hidden" name="line_id" value="<?= $line['id'] ?>">
-            <button type="submit" class="btn-small btn-danger">Remove</button>
+            <button type="submit" class="btn-small btn-danger"
+                    aria-label="Remove <?= e($line['item_name'] ?? $line['name_text']) ?> from list">Remove</button>
           </form>
         </td>
       </tr>
     <?php endforeach; ?>
     <?php if (!$needed): ?><tr><td colspan="6" class="muted">Nothing on the list yet.</td></tr><?php endif; ?>
   </table>
+  </div>
 
   <?php if ($skipped): ?>
     <details style="margin-top: 0.75rem;">

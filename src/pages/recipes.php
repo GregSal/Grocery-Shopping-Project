@@ -250,8 +250,9 @@ page_header('Recipes', 'recipes');
   </form>
 </div>
 
-<table class="grid">
-  <tr>
+<div class="table-scroll" role="region" aria-label="Recipes" tabindex="0">
+<table class="grid mobile-card-table">
+  <tr class="mobile-sort-row">
     <th aria-sort="<?= e($sortAria('recipe')) ?>"><?= $sortHeader('recipe', 'Recipe') ?></th>
     <th aria-sort="<?= e($sortAria('meal_time')) ?>"><?= $sortHeader('meal_time', 'Meal time') ?></th>
     <th aria-sort="<?= e($sortAria('complexity')) ?>"><?= $sortHeader('complexity', 'Meal complexity') ?></th>
@@ -261,15 +262,15 @@ page_header('Recipes', 'recipes');
   </tr>
   <?php foreach ($recipes as $r): ?>
     <tr data-recipe-row-id="<?= (int)$r['id'] ?>">
-      <td>
+      <td data-label="Recipe">
         <a href="<?= e(url('recipe', ['id' => $r['id']])) ?>"><?= e($r['name']) ?></a>
         <?= $r['active'] ? '' : ' <span class="muted small">(retired)</span>' ?>
         <?= $r['lunch_leftovers'] ? ' <span class="tag-chip">leftovers→lunch</span>' : '' ?>
       </td>
-      <td><?= e($r['meal_time_name']) ?></td>
-      <td><?= e($r['complexity_name'] ?? '—') ?></td>
-      <td><?= e($r['season_name'] ?? '—') ?></td>
-      <td>
+      <td data-label="Meal time"><?= e($r['meal_time_name']) ?></td>
+      <td data-label="Meal complexity"><?= e($r['complexity_name'] ?? '—') ?></td>
+      <td data-label="Season"><?= e($r['season_name'] ?? '—') ?></td>
+      <td data-label="Tags">
         <?php foreach ($tagsByRecipe[(int)$r['id']] ?? [] as $tn): ?>
           <span class="tag-chip"><?= e($tn) ?></span>
         <?php endforeach; ?>
@@ -287,5 +288,6 @@ page_header('Recipes', 'recipes');
   <?php endforeach; ?>
   <?php if (!$recipes): ?><tr><td colspan="6" class="muted">No recipes match.</td></tr><?php endif; ?>
 </table>
+</div>
 <?php
 page_footer();

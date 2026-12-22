@@ -282,7 +282,8 @@ page_header('Menu planning', 'menu');
   <?php endfor; ?>
 </div>
 
-<form method="post" data-track-unsaved>
+<?php $menuSlotFields = []; ?>
+<form method="post" class="menu-week-desktop" data-menu-week data-track-unsaved>
   <?= csrf_field() ?>
   <input type="hidden" name="action" value="save_week">
   <input type="hidden" name="week" value="<?= $week ?>">
@@ -345,7 +346,9 @@ page_header('Menu planning', 'menu');
               }
             ?>
             <td>
-              <select name="slot[<?= $dow ?>][<?= $mt['id'] ?>]">
+              <?php ob_start(); ?>
+              <select name="slot[<?= $dow ?>][<?= $mt['id'] ?>]" data-menu-slot
+                      aria-label="<?= e($dayName . ' ' . $mt['name']) ?>">
                 <option value="">—</option>
                 <optgroup label="Recipes">
                   <?php if ($currentRecipe !== null): ?>
@@ -370,6 +373,10 @@ page_header('Menu planning', 'menu');
                   </optgroup>
                 <?php endif; ?>
               </select>
+              <?php
+                $menuSlotFields[$dow][(int)$mt['id']] = ob_get_clean();
+                echo $menuSlotFields[$dow][(int)$mt['id']];
+              ?>
             </td>
           <?php endforeach; ?>
         </tr>
@@ -379,9 +386,30 @@ page_header('Menu planning', 'menu');
   <p><button type="submit" data-unsaved-save>Save week <?= $week ?></button></p>
 </form>
 
+<form method="post" class="menu-week-mobile" data-menu-week data-track-unsaved>
+  <?= csrf_field() ?>
+  <input type="hidden" name="action" value="save_week">
+  <input type="hidden" name="week" value="<?= $week ?>">
+  <?php foreach ($dayNames as $dow => $dayName): ?>
+    <details class="menu-day" <?= $dow === 1 ? 'open' : '' ?>>
+      <summary><?= e($dayName) ?></summary>
+      <div class="menu-day-meals">
+        <?php foreach ($mealTimes as $mt): ?>
+          <label>
+            <?= e($mt['name']) ?>
+            <?= $menuSlotFields[$dow][(int)$mt['id']] ?>
+          </label>
+        <?php endforeach; ?>
+      </div>
+    </details>
+  <?php endforeach; ?>
+  <p><button type="submit" data-unsaved-save>Save week <?= $week ?></button></p>
+</form>
+
 <div class="card">
   <h2>This week (<?= e($today->format('M j')) ?> – <?= e($today->modify('+6 days')->format('M j')) ?>)</h2>
   <p class="small muted">Skip meals you won't cook — skipped meals are left out of shopping suggestions.</p>
+  <div class="table-scroll" role="region" aria-label="This week" tabindex="0">
   <table class="grid">
     <tr><th>Date</th><th>Meal</th><th>Planned</th><th></th></tr>
     <?php foreach ($thisWeek as $entry): ?>
@@ -414,6 +442,7 @@ page_header('Menu planning', 'menu');
       </tr>
     <?php endforeach; ?>
   </table>
+  </div>
 </div>
 <?php
 page_footer();

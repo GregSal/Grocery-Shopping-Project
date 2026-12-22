@@ -4,7 +4,8 @@ A PHP + MariaDB web app for household grocery management:
 
 1. **Menu planning** — a 4-week rotating meal calendar (breakfast / lunch /
    dinner / snacks, each can be turned off; individual meals can be skipped;
-   dinners can supply later "leftover" lunches).
+   dinners can supply later "leftover" lunches). On narrow screens, expand a day
+   to edit its meals; Save week saves every day, including collapsed ones.
 2. **Shopping list builder** — the menu *suggests* groceries for a date range;
    you accept ("need it") or dismiss ("have it at home") each suggestion and
    add anything else manually. Menu ingredients and keep-in-stock staples
@@ -16,6 +17,8 @@ A PHP + MariaDB web app for household grocery management:
    Needed, have-it, and unselected suggestions have distinct colors and labels;
    items not kept in stock also have an amber dashed border and label. The
    subtext lists the meals and/or "Keep In stock".
+   On narrow screens, expand categories to review their suggestions; the Review
+   List uses stacked rows rather than a wide table.
    Selecting "Need it" keeps a suggestion visible and marks it as needed.
    Entering details such as an amount, brand, or "cherry" also marks it
    needed when the field loses focus. After a suggestion is updated, the page
@@ -29,6 +32,7 @@ A PHP + MariaDB web app for household grocery management:
    selections, and Show all remain visible regardless of this limit.
 3. **Sorted shopping view** — the list ordered by your route through a chosen
    store (sections/aisles in walking order), phone-friendly with tap-to-check.
+   On narrow screens, quantities and location controls appear below item names.
 4. **Items** — editing, saving, or cancelling returns to the item row while
    retaining the current category and search filters. If a saved item no longer
    matches the filters, the page returns to the former next item if still visible.
@@ -40,6 +44,9 @@ A PHP + MariaDB web app for household grocery management:
 
 Plain PHP (no framework, no Composer) + PDO/MariaDB + vanilla JS, so
 deployment is a file upload and a database import.
+On narrow screens, use the header's Menu button for navigation and logout.
+Items, recipes, ingredient editing, stores, and lookup pages use stacked rows
+on narrow screens; recipe and store-placement sorting remains available.
 
 ## Accounts and databases
 

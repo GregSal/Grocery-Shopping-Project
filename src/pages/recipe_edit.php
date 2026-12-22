@@ -307,8 +307,8 @@ page_header('Recipe: ' . $recipe['name'], 'recipes');
   <div class="card">
     <h2>Ingredients</h2>
     <div class="items-table">
-      <table class="grid recipe-ingredients-table" style="min-width: 38rem; max-width: 48rem;">
-        <tr>
+      <table class="grid recipe-ingredients-table mobile-card-table">
+        <tr class="mobile-card-head">
           <th>Item</th>
           <th class="default-quantity-column">Default quantity</th>
           <th class="details-column">Details</th>
@@ -318,9 +318,9 @@ page_header('Recipe: ' . $recipe['name'], 'recipes');
           <?php foreach ($lines as $line): ?>
             <?php $lineId = (int)$line['id']; ?>
             <tr data-ingredient-row>
-              <td>
+              <td data-label="Item">
                 <span data-ingredient-item-display><?= e($line['item_name']) ?></span>
-                <select name="ingredient_item[<?= $lineId ?>]" data-default-qty-select
+                <select name="ingredient_item[<?= $lineId ?>]" data-default-qty-select aria-label="Ingredient item"
                   data-ingredient-edit-field hidden disabled>
                   <?php foreach ($items as $item): ?>
                     <?php $itemDefaultQty = format_default_qty(
@@ -334,15 +334,15 @@ page_header('Recipe: ' . $recipe['name'], 'recipes');
                   <?php endforeach; ?>
                 </select>
               </td>
-              <td class="default-quantity-column">
+              <td class="default-quantity-column" data-label="Default quantity">
                 <span data-default-qty-display><?= e(format_default_qty(
                     $line['default_qty'] !== null ? (float)$line['default_qty'] : null,
                     $line['default_unit']
                 )) ?></span>
               </td>
-              <td class="details-column">
+              <td class="details-column" data-label="Details">
                 <span data-ingredient-details-display><?= e($line['details'] ?? '') ?></span>
-                <input name="ingredient_details[<?= $lineId ?>]" type="text" maxlength="255"
+                <input name="ingredient_details[<?= $lineId ?>]" type="text" maxlength="255" aria-label="Ingredient details"
                   value="<?= e($line['details'] ?? '') ?>" data-ingredient-edit-field hidden disabled
                   style="max-width: 100%;">
               </td>
@@ -363,13 +363,13 @@ page_header('Recipe: ' . $recipe['name'], 'recipes');
 
     <template id="staged-ingredient-row-template">
       <tr data-staged-ingredient-row>
-        <td>
+        <td data-label="Item">
           <span data-staged-item-name></span>
           <input type="hidden" data-staged-item-id>
           <input type="hidden" data-staged-new-item>
         </td>
-        <td class="default-quantity-column"><span data-staged-default-qty></span></td>
-        <td class="details-column">
+        <td class="default-quantity-column" data-label="Default quantity"><span data-staged-default-qty></span></td>
+        <td class="details-column" data-label="Details">
           <span data-staged-details></span>
           <input type="hidden" data-staged-details-value>
         </td>

@@ -11,6 +11,24 @@ document.addEventListener('DOMContentLoaded', function () {
     ? window.location.pathname + '?p=store&id=' + pageParams.get('id') : null;
   var suggestionPage = window.location.pathname + '?p=' +
     new URLSearchParams(window.location.search).get('p');
+  var suggestionGroups = document.querySelectorAll('[data-suggestion-group]');
+  if (suggestionGroups.length) {
+    var mobileSuggestions = window.matchMedia('(max-width: 640px)');
+    var mobileOpenGroups = [];
+    if (mobileSuggestions.matches) {
+      suggestionGroups.forEach(function (group) { group.open = false; });
+    }
+    mobileSuggestions.addEventListener('change', function (event) {
+      if (!event.matches) {
+        mobileOpenGroups = Array.from(suggestionGroups)
+          .filter(function (group) { return group.open; })
+          .map(function (group) { return group.dataset.suggestionGroup; });
+      }
+      suggestionGroups.forEach(function (group) {
+        group.open = !event.matches || mobileOpenGroups.includes(group.dataset.suggestionGroup);
+      });
+    });
+  }
 
   function rememberStoreScroll() {
     if (!storePage) { return; }
@@ -47,6 +65,11 @@ document.addEventListener('DOMContentLoaded', function () {
         next: next ? next.dataset[idField] : null,
         offset: row.getBoundingClientRect().top
       };
+      if (storageKey === suggestionScrollKey && suggestionGroups.length) {
+        position.openGroups = Array.from(suggestionGroups)
+          .filter(function (group) { return group.open; })
+          .map(function (group) { return group.dataset.suggestionGroup; });
+      }
       if (preserveWithoutNext) { position.scrollY = window.scrollY; }
       sessionStorage.setItem(storageKey, JSON.stringify(position));
     } catch (error) {
@@ -61,6 +84,11 @@ document.addEventListener('DOMContentLoaded', function () {
         sessionStorage.removeItem(storageKey);
         var position = JSON.parse(savedScroll);
         if (position.page === suggestionPage) {
+          if (storageKey === suggestionScrollKey && Array.isArray(position.openGroups)) {
+            suggestionGroups.forEach(function (group) {
+              if (position.openGroups.includes(group.dataset.suggestionGroup)) { group.open = true; }
+            });
+          }
           var rows = Array.from(document.querySelectorAll(selector));
           var target = rows.find(function (row) {
             return row.dataset[idField] === position.item;
@@ -68,7 +96,18 @@ document.addEventListener('DOMContentLoaded', function () {
             return row.dataset[idField] === position.next;
           });
           if (target) {
-            window.scrollBy(0, target.getBoundingClientRect().top - position.offset);
+            if (storageKey === suggestionScrollKey && suggestionGroups.length) {
+              var group = target.closest('[data-suggestion-group]');
+              if (group) { group.open = true; }
+              // Let browser scroll restoration finish after reopening categories.
+              window.requestAnimationFrame(function () {
+                window.requestAnimationFrame(function () {
+                  window.scrollBy(0, target.getBoundingClientRect().top - position.offset);
+                });
+              });
+            } else {
+              window.scrollBy(0, target.getBoundingClientRect().top - position.offset);
+            }
           } else if (storageKey === recipeScrollKey && Number.isFinite(position.scrollY)) {
             window.scrollTo(0, position.scrollY);
           }
@@ -159,6 +198,22 @@ document.addEventListener('DOMContentLoaded', function () {
     form.addEventListener('input', updateSaveButton);
     form.addEventListener('change', updateSaveButton);
     updateSaveButton();
+  });
+
+  var menuWeekForms = document.querySelectorAll('form[data-menu-week]');
+  menuWeekForms.forEach(function (form) {
+    form.querySelectorAll('select[data-menu-slot]').forEach(function (select) {
+      select.addEventListener('change', function () {
+        menuWeekForms.forEach(function (otherForm) {
+          if (otherForm === form) { return; }
+          var other = otherForm.elements.namedItem(select.name);
+          if (other && other.value !== select.value) {
+            other.value = select.value;
+            other.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+        });
+      });
+    });
   });
 
   document.querySelectorAll('[data-placement-table]').forEach(function (table) {

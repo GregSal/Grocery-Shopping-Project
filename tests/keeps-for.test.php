@@ -164,7 +164,9 @@ foreach ([4 => '0', 5 => '', 6 => ''] as $lineId => $value) {
     $start = strpos($html, 'data-list-line-id="' . $lineId . '"');
     check($start !== false, 'Review line is missing: ' . $lineId);
     $row = substr($html, $start, strpos($html, '</tr>', $start) - $start);
-    check((bool)preg_match('~<td>' . preg_quote($value, '~') . '</td>\s*<td class="small muted">~', $row),
+    preg_match_all('~<td(?:\s[^>]*)?>(.*?)</td>~s', $row, $cells);
+    $keepsFor = trim(strip_tags($cells[1][3] ?? ''));
+    check($keepsFor === 'Keeps for (days):' . ($value === '' ? '' : ' ' . $value),
         'Incorrect Keeps for value on review line ' . $lineId);
 }
 

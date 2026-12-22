@@ -85,35 +85,35 @@ function lookup_crud_page(array $opts): void
   </form>
 </div>
 
-<table class="grid" style="max-width: <?= $hasDescription ? '52rem' : '36rem' ?>;">
-  <tr><th>Name</th><?php if ($hasDescription): ?><th>Description</th><?php endif; ?><?php if ($hasSort): ?><th>Sort</th><?php endif; ?><th></th></tr>
+<table class="grid mobile-card-table" style="max-width: <?= $hasDescription ? '52rem' : '36rem' ?>;">
+  <tr class="mobile-card-head"><th>Name</th><?php if ($hasDescription): ?><th>Description</th><?php endif; ?><?php if ($hasSort): ?><th>Sort</th><?php endif; ?><th></th></tr>
   <?php foreach ($rows as $row): ?>
     <?php if ($editId === (int)$row['id']): ?>
       <tr>
-        <form method="post">
-        <td>
-          <?= csrf_field() ?>
-          <input type="hidden" name="action" value="update">
-          <input type="hidden" name="id" value="<?= $row['id'] ?>">
-          <input type="text" name="name" value="<?= e($row['name']) ?>" required>
+        <td data-label="Name">
+          <form method="post" id="lookup-edit-<?= (int)$row['id'] ?>">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="update">
+            <input type="hidden" name="id" value="<?= (int)$row['id'] ?>">
+          </form>
+          <input form="lookup-edit-<?= (int)$row['id'] ?>" type="text" name="name" value="<?= e($row['name']) ?>" aria-label="Name" required>
         </td>
         <?php if ($hasDescription): ?>
-          <td><textarea name="description" maxlength="255" rows="2"><?= e($row['description'] ?? '') ?></textarea></td>
+          <td data-label="Description"><textarea form="lookup-edit-<?= (int)$row['id'] ?>" name="description" maxlength="255" rows="2" aria-label="Description"><?= e($row['description'] ?? '') ?></textarea></td>
         <?php endif; ?>
         <?php if ($hasSort): ?>
-          <td><input type="number" name="sort_order" value="<?= (int)$row['sort_order'] ?>" style="max-width:5rem;"></td>
+          <td data-label="Sort"><input form="lookup-edit-<?= (int)$row['id'] ?>" type="number" name="sort_order" value="<?= (int)$row['sort_order'] ?>" aria-label="Sort order" style="max-width:5rem;"></td>
         <?php endif; ?>
         <td class="actions">
-          <button type="submit" class="btn-small">Save</button>
+          <button form="lookup-edit-<?= (int)$row['id'] ?>" type="submit" class="btn-small">Save</button>
           <a class="btn btn-small btn-quiet" href="<?= e(url($page)) ?>">Cancel</a>
         </td>
-        </form>
       </tr>
     <?php else: ?>
       <tr>
-        <td><?= e($row['name']) ?></td>
-        <?php if ($hasDescription): ?><td><?= e($row['description'] ?? '') ?></td><?php endif; ?>
-        <?php if ($hasSort): ?><td><?= (int)$row['sort_order'] ?></td><?php endif; ?>
+        <td data-label="Name"><?= e($row['name']) ?></td>
+        <?php if ($hasDescription): ?><td data-label="Description"><?= e($row['description'] ?? '') ?></td><?php endif; ?>
+        <?php if ($hasSort): ?><td data-label="Sort"><?= (int)$row['sort_order'] ?></td><?php endif; ?>
         <td class="actions">
           <a class="btn btn-small btn-quiet" href="<?= e(url($page, ['edit' => $row['id']])) ?>"><?= $hasDescription ? 'Edit' : 'Rename' ?></a>
           <form method="post" class="inline-form">

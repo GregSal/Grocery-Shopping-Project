@@ -26,15 +26,26 @@ function page_header(string $title, string $active = ''): void
 <header class="topbar">
   <a class="brand" href="<?= e(url('')) ?>">🛒 Grocery</a>
   <?php if ($account !== null): ?>
-  <nav class="mainnav">
+  <nav class="mainnav" aria-label="Main navigation">
     <?php foreach ($nav as $page => $label): ?>
-      <a href="<?= e(url($page)) ?>" class="<?= $page === $active ? 'active' : '' ?>"><?= e($label) ?></a>
+      <a href="<?= e(url($page)) ?>" class="<?= $page === $active ? 'active' : '' ?>"
+         <?= $page === $active ? 'aria-current="page"' : '' ?>><?= e($label) ?></a>
     <?php endforeach; ?>
   </nav>
   <div class="account">
     <span class="account-name"><?= e($account['name']) ?></span>
     <a href="<?= e(url('logout')) ?>">Log out</a>
   </div>
+  <details class="mobile-menu">
+    <summary>&#9776; Menu</summary>
+    <nav class="mainnav mobile-nav" aria-label="Main navigation">
+      <?php foreach ($nav as $page => $label): ?>
+        <a href="<?= e(url($page)) ?>" class="<?= $page === $active ? 'active' : '' ?>"
+           <?= $page === $active ? 'aria-current="page"' : '' ?>><?= e($label) ?></a>
+      <?php endforeach; ?>
+      <a href="<?= e(url('logout')) ?>">Log out</a>
+    </nav>
+  </details>
   <?php endif; ?>
 </header>
 <main class="content">

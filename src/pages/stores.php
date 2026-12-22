@@ -56,13 +56,13 @@ page_header('Stores', 'stores');
   </form>
 </div>
 
-<table class="grid" style="max-width: 44rem;">
-  <tr><th>Store</th><th>Sections</th><th>Items placed</th><th></th></tr>
+<table class="grid mobile-card-table" style="max-width: 44rem;">
+  <tr class="mobile-card-head"><th>Store</th><th>Sections</th><th>Items placed</th><th></th></tr>
   <?php foreach ($stores as $s): ?>
     <tr>
-      <td><a href="<?= e(url('store', ['id' => $s['id']])) ?>"><?= e($s['name']) ?></a></td>
-      <td><?= (int)$s['section_count'] ?></td>
-      <td><?= (int)$s['placed_count'] ?></td>
+      <td data-label="Store"><a href="<?= e(url('store', ['id' => $s['id']])) ?>"><?= e($s['name']) ?></a></td>
+      <td data-label="Sections"><?= (int)$s['section_count'] ?></td>
+      <td data-label="Items placed"><?= (int)$s['placed_count'] ?></td>
       <td class="actions">
         <a class="btn btn-small btn-quiet" href="<?= e(url('store', ['id' => $s['id']])) ?>">Edit route</a>
         <form method="post" class="inline-form">

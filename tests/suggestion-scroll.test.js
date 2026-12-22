@@ -8,13 +8,23 @@ const script = fs.readFileSync(path.join(__dirname, '../public/assets/js/app.js'
 const storageKey = 'grocery-suggestion-scroll';
 
 function createPage(ids, storage, options = {}) {
-  const rows = ids.map((id, index) => ({
-    dataset: { suggestionItemId: String(id) },
-    getBoundingClientRect: () => ({ top: 100 + index * 75 })
+  const groups = (options.groups || []).map((id) => ({
+    dataset: { suggestionGroup: String(id) },
+    open: true
   }));
+  const rows = ids.map((id, index) => {
+    const group = groups[(options.rowGroups || [])[index]];
+    return {
+      dataset: { suggestionItemId: String(id) },
+      closest: () => group || null,
+      getBoundingClientRect: () => ({ top: group && !group.open ? 0 : 100 + index * 75 })
+    };
+  });
   const timers = new Map();
+  const frames = [];
   let nextTimer = 0;
   let scroll;
+  let resize;
 
   function makeForm(row) {
     const handlers = {};
@@ -47,6 +57,7 @@ function createPage(ids, storage, options = {}) {
     getElementById: () => null,
     querySelectorAll: (selector) => {
       if (selector === '[data-suggestion-item-id]') { return rows; }
+      if (selector === '[data-suggestion-group]') { return groups; }
       if (selector === 'form[data-suggestion]') { return suggestionForms; }
       if (selector === 'form[data-autosubmit]') { return [...stockedForms, filterForm]; }
       return [];
@@ -54,6 +65,11 @@ function createPage(ids, storage, options = {}) {
   };
   const window = {
     location: { pathname: '/grocery/', search: options.search || '?p=list' },
+    matchMedia: () => ({
+      matches: !!options.mobile,
+      addEventListener: (event, handler) => { if (event === 'change') { resize = handler; } }
+    }),
+    requestAnimationFrame: (callback) => frames.push(callback),
     scrollBy: (x, y) => { scroll = { x, y }; }
   };
   const context = {
@@ -68,8 +84,10 @@ function createPage(ids, storage, options = {}) {
   vm.runInNewContext(script, context);
 
   return {
-    rows, suggestionForms, stockedForms, filterForm,
+    rows, groups, suggestionForms, stockedForms, filterForm,
+    resize: (mobile) => resize({ matches: mobile }),
     scroll: () => scroll,
+    runFrame: () => { frames.splice(0).forEach((callback) => callback()); },
     runTimers: () => {
       for (const [id, callback] of timers) {
         timers.delete(id);
@@ -166,4 +184,35 @@ test('storage failure is reported without blocking a stocked checkbox submission
   page.stockedForms[0].change();
   assert.equal(page.stockedForms[0].submitted, true);
   assert.equal(warnings.length, 1);
+});
+
+test('mobile restoration reopens expanded categories and the fallback row category', () => {
+  const storage = createStorage();
+  const page = createPage([1, 2, 3], storage, {
+    groups: ['a', 'b', 'c'], rowGroups: [0, 0, 2], mobile: true
+  });
+  assert.deepEqual(page.groups.map((group) => group.open), [false, false, false]);
+  page.groups[0].open = true;
+  page.groups[1].open = true;
+  page.suggestionForms[1].submitManually();
+
+  const reloaded = createPage([1, 3], storage, {
+    groups: ['a', 'b', 'c'], rowGroups: [0, 2], mobile: true
+  });
+  assert.deepEqual(reloaded.groups.map((group) => group.open), [true, true, true]);
+  assert.equal(reloaded.scroll(), undefined);
+  reloaded.runFrame();
+  reloaded.runFrame();
+  assert.deepEqual(reloaded.scroll(), { x: 0, y: 0 });
+});
+
+test('switching layouts shows desktop groups and restores mobile expansion state', () => {
+  const page = createPage([1, 2], createStorage(), {
+    groups: ['a', 'b'], rowGroups: [0, 1], mobile: true
+  });
+  page.groups[1].open = true;
+  page.resize(false);
+  assert.deepEqual(page.groups.map((group) => group.open), [true, true]);
+  page.resize(true);
+  assert.deepEqual(page.groups.map((group) => group.open), [false, true]);
 });
