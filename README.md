@@ -189,15 +189,24 @@ apache/            local Apache alias snippet
    ```php
    <?php
    return [
-       'db_host'        => 'db5001234567.hosting-data.io',
-       'db_user'        => 'dbu1234567',
-       'db_pass'        => '...',
+       'db_host'        => 'AUTH_DATABASE_HOST',
+       'db_user'        => 'AUTH_DATABASE_USER',
+       'db_pass'        => 'AUTH_DATABASE_PASSWORD',
        'auth_db'        => 'dbs1234567',   // the auth database's name
        'template_db'    => 'dbs1234568',   // the template database's name
+       'template_db_host' => 'TEMPLATE_DATABASE_HOST',
+       'template_db_user' => 'TEMPLATE_DATABASE_USER',
+       'template_db_pass' => 'TEMPLATE_DATABASE_PASSWORD',
        'provision_mode' => 'attach',
        'base_url'       => '',             // '' when public/ is the docroot
    ];
    ```
+
+   The `db_*` settings connect to the auth database and are also the default
+   for account databases. The `template_db_*` settings connect to the
+   template database; omit any of them to use the corresponding `db_*`
+   value. The configured `db_port` (3306 by default) applies to all databases.
+   Keep this file private and outside the public document root.
 
 5. **Creating accounts on IONOS** (`provision_mode = 'attach'`): shared
    hosting doesn't allow `CREATE DATABASE` from SQL, so first create an empty

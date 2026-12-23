@@ -30,6 +30,18 @@ function auth_db(): PDO
     return $pdo;
 }
 
+/** Connection to the reference database used to provision accounts. */
+function template_db(): PDO
+{
+    $cfg = config();
+    return db_connect(
+        $cfg['template_db'],
+        $cfg['template_db_host'],
+        $cfg['template_db_user'],
+        $cfg['template_db_pass']
+    );
+}
+
 /**
  * Connection to the logged-in account's database.
  * Account rows may carry their own host/user/pass (IONOS gives one DB user

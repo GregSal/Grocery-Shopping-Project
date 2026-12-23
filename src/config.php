@@ -19,8 +19,8 @@ function config(): array
     }
 
     $defaults = [
-        // Connection used for the auth DB, the template DB and (by default)
-        // all account DBs.
+        // Connection used for the auth DB and (by default) template and
+        // account DBs.
         'db_host' => '127.0.0.1',
         'db_port' => 3306,
         'db_user' => 'root',
@@ -28,6 +28,11 @@ function config(): array
 
         'auth_db'     => 'grocery_auth',
         'template_db' => 'grocery_template',
+
+        // Null values inherit the corresponding default connection setting.
+        'template_db_host' => null,
+        'template_db_user' => null,
+        'template_db_pass' => null,
 
         // Prefix used when naming new per-account databases (auto mode).
         'account_db_prefix' => 'grocery_acct_',

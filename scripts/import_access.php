@@ -97,7 +97,7 @@ function norm(string $name): string
 }
 
 $cfg = config();
-$db = db_connect($cfg['template_db']);
+$db = template_db();
 $file = $accessFile;
 
 echo "Importing from $file into {$cfg['template_db']} ...\n";

@@ -20,8 +20,7 @@ declare(strict_types=1);
  *  so FK checks are disabled on the target during the copy instead. */
 function provision_account_db(PDO $target, ?PDO $template = null): void
 {
-    $cfg = config();
-    $template = $template ?: db_connect($cfg['template_db']);
+    $template = $template ?: template_db();
 
     $tables = [];
     foreach ($template->query('SHOW FULL TABLES')->fetchAll(PDO::FETCH_NUM) as $row) {
