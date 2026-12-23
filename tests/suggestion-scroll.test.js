@@ -39,10 +39,12 @@ function createPage(ids, storage, options = {}) {
       submit: () => { form.submitted = true; },
       requestSubmit: (submitter) => {
         form.submitter = submitter;
+        form.submitCount = (form.submitCount || 0) + 1;
         handlers.submit();
       },
       change: () => handlers.change(),
       changeDetails: () => detailsHandlers.change(),
+      keydownDetails: (event) => detailsHandlers.keydown(event),
       submitManually: () => handlers.submit(),
       button
     };
@@ -170,6 +172,31 @@ test('explicit submit cancels the queued details auto-submit', () => {
   page.runTimers();
   assert.equal(page.suggestionForms[0].submitter, undefined);
   assert.equal(JSON.parse(storage.getItem(storageKey)).item, '1');
+});
+
+test('Enter in suggestion details submits Need it once, even with a queued change', () => {
+  const storage = createStorage();
+  const page = createPage([1, 2], storage);
+  const form = page.suggestionForms[0];
+  form.changeDetails();
+  const event = { key: 'Enter', isComposing: false, preventDefault() { this.prevented = true; } };
+  form.keydownDetails(event);
+  page.runTimers();
+  assert.equal(event.prevented, true);
+  assert.equal(form.submitter, form.button);
+  assert.equal(form.submitCount, 1);
+  assert.equal(JSON.parse(storage.getItem(storageKey)).item, '1');
+});
+
+test('suggestion details leave other keys and IME composition alone', () => {
+  const page = createPage([1], createStorage());
+  const form = page.suggestionForms[0];
+  for (const event of [{ key: 'a' }, { key: 'Enter', isComposing: true }]) {
+    event.preventDefault = () => { event.prevented = true; };
+    form.keydownDetails(event);
+    assert.equal(event.prevented, undefined);
+  }
+  assert.equal(form.submitCount, undefined);
 });
 
 test('storage failure is reported without blocking a stocked checkbox submission', () => {

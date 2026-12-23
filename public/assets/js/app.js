@@ -260,6 +260,20 @@ document.addEventListener('DOMContentLoaded', function () {
       });
     });
 
+    row.querySelector('.details-column input[data-ingredient-edit-field]').addEventListener('keydown', function (event) {
+      if (event.key !== 'Enter' || event.isComposing) { return; }
+      event.preventDefault();
+      var nextRow = row.nextElementSibling;
+      while (nextRow && !nextRow.matches('[data-ingredient-row]')) {
+        nextRow = nextRow.nextElementSibling;
+      }
+      if (nextRow) {
+        var nextEditButton = nextRow.querySelector('[data-ingredient-edit]');
+        if (nextEditButton.getAttribute('aria-pressed') !== 'true') { nextEditButton.click(); }
+        nextRow.querySelector('.details-column input[data-ingredient-edit-field]').focus();
+      }
+    });
+
     var removeButton = row.querySelector('[data-ingredient-remove]');
     var removalCheckbox = row.querySelector('[data-ingredient-removal]');
     removeButton.addEventListener('click', function () {
@@ -293,6 +307,12 @@ document.addEventListener('DOMContentLoaded', function () {
 
     stageItem.addEventListener('change', updateStageDefaultQuantity);
     updateStageDefaultQuantity();
+
+    stageDetails.addEventListener('keydown', function (event) {
+      if (event.key !== 'Enter' || event.isComposing) { return; }
+      event.preventDefault();
+      stageButton.click();
+    });
 
     var updatePendingChanges = function () {
       recipeForm.dataset.pendingChanges = String(
@@ -370,7 +390,13 @@ document.addEventListener('DOMContentLoaded', function () {
 
   document.querySelectorAll('form[data-suggestion]').forEach(function (form) {
     var pending;
-    form.querySelector('input[name=details]').addEventListener('change', function () {
+    var details = form.querySelector('input[name=details]');
+    details.addEventListener('keydown', function (event) {
+      if (event.key !== 'Enter' || event.isComposing) { return; }
+      event.preventDefault();
+      form.requestSubmit(form.querySelector('[data-need-it]'));
+    });
+    details.addEventListener('change', function () {
       pending = setTimeout(function () {
         form.requestSubmit(form.querySelector('[data-need-it]'));
       }, 0);

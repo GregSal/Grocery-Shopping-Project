@@ -84,9 +84,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $allMealTimes = db_all($db, 'SELECT * FROM meal_times ORDER BY sort_order, name');
 $mealTimes    = array_values(array_filter($allMealTimes, fn($mt) => (int)$mt['enabled'] === 1));
+$showInactive = ($_GET['show_inactive'] ?? '') === '1';
 $recipes      = db_all($db,
-    'SELECT id, name, meal_time_id, lunch_leftovers, season_id, complexity_id
-     FROM recipes WHERE active = 1 ORDER BY name');
+  'SELECT id, name, meal_time_id, lunch_leftovers, season_id, complexity_id
+   FROM recipes' . ($showInactive ? '' : ' WHERE active = 1') . ' ORDER BY name');
 $filterTags        = db_all($db, 'SELECT id, name FROM meal_tags ORDER BY sort_order, name');
 $filterComplexity  = db_all($db, 'SELECT id, name FROM meal_complexity ORDER BY sort_order, name');
 $filterCooks       = db_all($db, 'SELECT id, name FROM people ORDER BY name');
@@ -114,14 +115,14 @@ $tagsByRecipe = [];
 foreach (db_all($db,
     'SELECT rt.recipe_id, rt.tag_id
      FROM recipe_tags rt JOIN recipes r ON r.id = rt.recipe_id
-     WHERE r.active = 1') as $row) {
+  ' . ($showInactive ? '' : 'WHERE r.active = 1')) as $row) {
     $tagsByRecipe[(int)$row['recipe_id']][] = (int)$row['tag_id'];
 }
 $cooksByRecipe = [];
 foreach (db_all($db,
     'SELECT rc.recipe_id, rc.person_id
      FROM recipe_cooks rc JOIN recipes r ON r.id = rc.recipe_id
-     WHERE r.active = 1') as $row) {
+  ' . ($showInactive ? '' : 'WHERE r.active = 1')) as $row) {
     $cooksByRecipe[(int)$row['recipe_id']][] = (int)$row['person_id'];
 }
 $matchesSelected = static function (array $recipe) use (
@@ -177,6 +178,9 @@ $menuFilterParams = array_filter([
     'filter_cooks' => $selectedCooks,
     'filter_seasons' => $selectedSeasons,
 ], static fn($ids) => $ids !== []);
+if ($showInactive) {
+  $menuFilterParams['show_inactive'] = '1';
+}
 
 $slots = [];
 foreach (db_all($db, 'SELECT * FROM menu_slots WHERE week_no = ?', [$week]) as $s) {
@@ -263,6 +267,10 @@ page_header('Menu planning', 'menu');
           </fieldset>
         <?php endforeach; ?>
       </div>
+      <label class="menu-filter-show-inactive">
+        <input type="checkbox" name="show_inactive" value="1" <?= $showInactive ? 'checked' : '' ?>>
+        Show inactive recipes
+      </label>
       <div class="menu-filter-actions">
         <a class="btn btn-quiet" href="<?= e(url('menu', ['week' => $week])) ?>">Clear</a>
         <button type="submit">Apply filters</button>
