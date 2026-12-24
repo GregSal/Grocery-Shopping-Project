@@ -17,3 +17,5 @@
 /opt/lampp/bin/mysql -h 127.0.0.1 -u root grocery_template  < sql/migrations/007_add_items_keeps_for.sql
 
 /opt/lampp/bin/mysql -h 127.0.0.1 -u root grocery_acct_dev < sql/migrations/007_add_items_keeps_for.sql
+
+/opt/lampp/bin/mysql -h 127.0.0.1 -u root grocery_auth < sql/migrations/008_auth_database_pool.sql

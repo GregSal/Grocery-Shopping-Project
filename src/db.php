@@ -44,8 +44,8 @@ function template_db(): PDO
 
 /**
  * Connection to the logged-in account's database.
- * Account rows may carry their own host/user/pass (IONOS gives one DB user
- * per database); otherwise the default credentials are used.
+ * Account rows may carry their own host/user/pass; otherwise the default
+ * credentials are used.
  */
 function account_db(): PDO
 {
@@ -59,7 +59,7 @@ function account_db(): PDO
             $account['db_name'],
             $account['db_host'] ?: null,
             $account['db_user'] ?: null,
-            $account['db_pass'] !== null && $account['db_pass'] !== '' ? $account['db_pass'] : null
+            $account['db_pass']
         );
     }
     return $pdo;

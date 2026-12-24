@@ -52,12 +52,12 @@ on narrow screens; recipe and store-placement sorting remains available.
 
 | Database | Purpose |
 |---|---|
-| `grocery_auth` | central `accounts` table (one shared login per household) |
+| `grocery_auth` | central `accounts` table and reserved database pool |
 | `grocery_template` | reference data; the starting point for every new account |
 | `grocery_acct_<name>` | one database per account, cloned from the template at signup |
 
-Several people share one account. Each account's data is fully independent,
-including its customizable meal tags, categories, stores and routes.
+Several people can share one login. Separate logins may also deliberately
+share a household database; otherwise their data is independent.
 
 ## Local development (LAMPP)
 
@@ -208,10 +208,42 @@ apache/            local Apache alias snippet
    value. The configured `db_port` (3306 by default) applies to all databases.
    Keep this file private and outside the public document root.
 
-5. **Creating accounts on IONOS** (`provision_mode = 'attach'`): shared
-   hosting doesn't allow `CREATE DATABASE` from SQL, so first create an empty
-   database in the control panel, then use the signup form and enter that
-   database's name/host/user/password. The app copies the template into it.
+5. **Prepare databases for signup** (`provision_mode = 'attach'`): create
+   empty databases in the IONOS control panel. For each database to offer
+   automatically, insert a row into the auth database's `accounts` table:
+
+   ```sql
+   INSERT INTO accounts (name, password_hash, db_name, db_host, db_user, db_pass, created_at)
+   VALUES (NULL, NULL, 'DATABASE_NAME', NULL, NULL, NULL, NOW());
+   ```
+
+   Replace `DATABASE_NAME` with the created database name. NULL connection
+   fields use the configured `db_host`, `db_user`, and `db_pass`; set them
+   explicitly when the database has different connection details. Keep these
+   records and credentials private. A row is available only if both `name`
+   and `password_hash` are NULL and no other account uses its database name.
+   Signup claims one such row and copies the template to its empty database.
+   Add more rows as needed; signup reports when none are available.
+
+   Alternatively, select **Enter database connection details** at signup.
+   An empty database is initialized from the template; a nonempty database is
+   attached as-is and must already contain a compatible grocery schema.
+   The host and user can use the configured defaults, but the password must
+   be entered explicitly (leave it blank only if the database password is
+   actually empty); signup does not supply the configured password.
+   Entering the same database and valid credentials for another login shares
+   all its household data. Anyone with those database credentials can use
+   them to create such a login, so share them only with trusted users.
+
+   If provisioning fails after tables have been copied, the auth row remains
+   unassigned but the database may be partially populated. An administrator
+   must inspect and empty that database before retrying; the app will not
+   overwrite existing tables in a reserved database.
+
+   For an existing auth database, run
+   `sql/migrations/008_auth_database_pool.sql` against **only the auth
+   database** before deploying these changes. It permits NULL login fields
+   and replaces the unique database-name constraint to allow shared databases.
 
 ### Notes
 

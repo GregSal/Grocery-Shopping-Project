@@ -79,12 +79,11 @@ try {
 $config['template_db_pass'] = $templatePass;
 check(template_db()->query('SELECT DATABASE()')->fetchColumn() === $templateName,
     'Template connection did not use the template credentials.');
-$id = create_account('Template connection test', 'test account password', [
-    'db_name' => $accountDb,
-    'db_host' => $config['db_host'],
-    'db_user' => $accountUser,
-    'db_pass' => $accountPass,
-]);
+db_exec(auth_db(),
+    'INSERT INTO accounts (name, password_hash, db_name, db_host, db_user, db_pass, created_at)
+     VALUES (NULL, NULL, ?, ?, ?, ?, NOW())',
+    [$accountDb, $config['db_host'], $accountUser, $accountPass]);
+$id = create_account('Template connection test', 'test account password');
 $account = db_row(auth_db(), 'SELECT * FROM accounts WHERE id = ?', [$id]);
 check($account !== null && password_verify('test account password', $account['password_hash']),
     'Account was not created in the auth database.');
@@ -92,5 +91,15 @@ $templateMealTimes = (int)template_db()->query('SELECT COUNT(*) FROM meal_times'
 check($templateMealTimes > 0
     && (int)$target->query('SELECT COUNT(*) FROM meal_times')->fetchColumn() === $templateMealTimes,
     'Template data was not copied to the account database.');
+$sharedId = create_account('Template connection shared test', 'another test password', [
+    'db_name' => $accountDb,
+    'db_host' => $config['db_host'],
+    'db_user' => $accountUser,
+    'db_pass' => $accountPass,
+]);
+$shared = db_row(auth_db(), 'SELECT * FROM accounts WHERE id = ?', [$sharedId]);
+check($shared !== null && $shared['db_name'] === $accountDb
+    && password_verify('another test password', $shared['password_hash']),
+    'The existing account database was not shared.');
 
 echo "Template connection tests passed.\n";

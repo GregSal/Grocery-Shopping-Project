@@ -26,7 +26,7 @@ function current_account(): ?array
         $id = $_SESSION['account_id'] ?? null;
         $account = $id === null
             ? null
-            : db_row(auth_db(), 'SELECT * FROM accounts WHERE id = ?', [$id]);
+            : db_row(auth_db(), 'SELECT * FROM accounts WHERE id = ? AND name IS NOT NULL AND password_hash IS NOT NULL', [$id]);
     }
     return $account;
 }
@@ -45,7 +45,7 @@ function require_login(): array
 function login(string $name, string $password): bool
 {
     $account = db_row(auth_db(), 'SELECT * FROM accounts WHERE name = ?', [$name]);
-    if ($account === null || !password_verify($password, $account['password_hash'])) {
+    if ($account === null || $account['password_hash'] === null || !password_verify($password, $account['password_hash'])) {
         return false;
     }
     session_regenerate_id(true);

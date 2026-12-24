@@ -38,8 +38,8 @@ function config(): array
         'account_db_prefix' => 'grocery_acct_',
 
         // 'auto'   => provisioning may CREATE DATABASE itself (local LAMPP).
-        // 'attach' => databases are pre-created (IONOS control panel); signup
-        //             asks for the name of an existing empty database.
+        // 'attach' => choose a reserved empty database or enter connection
+        //             details for a pre-created or existing database.
         'provision_mode' => 'auto',
 
         // Base URL path where public/ is served (Apache Alias locally).
