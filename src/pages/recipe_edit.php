@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-$db = account_db();
+$db = $GLOBALS['template_editor_db'] ?? account_db();
 $id = (int)($_GET['id'] ?? 0);
 $recipe = db_row($db, 'SELECT * FROM recipes WHERE id = ?', [$id]);
 if ($recipe === null) {

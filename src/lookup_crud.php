@@ -7,12 +7,13 @@ declare(strict_types=1);
  */
 function lookup_crud_page(array $opts): void
 {
-    $db       = account_db();
+    $db       = $GLOBALS['template_editor_db'] ?? account_db();
     $table    = $opts['table'];              // whitelisted by callers
     $page     = $opts['page'];
     $title    = $opts['title'];
     $hasSort  = $opts['has_sort'] ?? true;
     $hasDescription = $opts['has_description'] ?? false;
+    $hasEnabled = $opts['has_enabled'] ?? false;
     $deleteNote = $opts['delete_note'] ?? '';
 
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -33,6 +34,11 @@ function lookup_crud_page(array $opts): void
                     $values[] = '?';
                     $params[] = (int)($_POST['sort_order'] ?? 0);
                 }
+                if ($hasEnabled) {
+                    $cols[] = 'enabled';
+                    $values[] = '?';
+                    $params[] = isset($_POST['enabled']) ? 1 : 0;
+                }
                 db_exec($db, "INSERT INTO $table (" . implode(', ', $cols) . ')
                     VALUES (' . implode(', ', $values) . ')', $params);
                 flash('ok', 'Added.');
@@ -46,6 +52,10 @@ function lookup_crud_page(array $opts): void
                 if ($hasSort) {
                     $set[] = 'sort_order = ?';
                     $params[] = (int)($_POST['sort_order'] ?? 0);
+                }
+                if ($hasEnabled) {
+                    $set[] = 'enabled = ?';
+                    $params[] = isset($_POST['enabled']) ? 1 : 0;
                 }
                 $params[] = (int)$_POST['id'];
                 db_exec($db, "UPDATE $table SET " . implode(', ', $set) . ' WHERE id = ?', $params);
@@ -65,7 +75,7 @@ function lookup_crud_page(array $opts): void
     $order = $hasSort ? 'sort_order, name' : 'name';
     $rows = db_all($db, "SELECT * FROM $table ORDER BY $order");
     $editId = ($_GET['edit'] ?? '') !== '' ? (int)$_GET['edit'] : null;
-    $columnCount = 2 + (int)$hasSort + (int)$hasDescription;
+    $columnCount = 2 + (int)$hasSort + (int)$hasDescription + (int)$hasEnabled;
 
     page_header($title, $opts['nav'] ?? '');
     ?>
@@ -81,12 +91,15 @@ function lookup_crud_page(array $opts): void
     <?php if ($hasSort): ?>
       <div><label>Sort order</label><input type="number" name="sort_order" value="0" style="max-width:6rem;"></div>
     <?php endif; ?>
+    <?php if ($hasEnabled): ?>
+      <div><label><input type="checkbox" name="enabled" value="1" checked> Enabled</label></div>
+    <?php endif; ?>
     <div><button type="submit">Add</button></div>
   </form>
 </div>
 
 <table class="grid mobile-card-table" style="max-width: <?= $hasDescription ? '52rem' : '36rem' ?>;">
-  <tr class="mobile-card-head"><th>Name</th><?php if ($hasDescription): ?><th>Description</th><?php endif; ?><?php if ($hasSort): ?><th>Sort</th><?php endif; ?><th></th></tr>
+  <tr class="mobile-card-head"><th>Name</th><?php if ($hasDescription): ?><th>Description</th><?php endif; ?><?php if ($hasSort): ?><th>Sort</th><?php endif; ?><?php if ($hasEnabled): ?><th>Enabled</th><?php endif; ?><th></th></tr>
   <?php foreach ($rows as $row): ?>
     <?php if ($editId === (int)$row['id']): ?>
       <tr>
@@ -104,6 +117,9 @@ function lookup_crud_page(array $opts): void
         <?php if ($hasSort): ?>
           <td data-label="Sort"><input form="lookup-edit-<?= (int)$row['id'] ?>" type="number" name="sort_order" value="<?= (int)$row['sort_order'] ?>" aria-label="Sort order" style="max-width:5rem;"></td>
         <?php endif; ?>
+        <?php if ($hasEnabled): ?>
+          <td data-label="Enabled"><input form="lookup-edit-<?= (int)$row['id'] ?>" type="checkbox" name="enabled" value="1" aria-label="Enabled" <?= $row['enabled'] ? 'checked' : '' ?>></td>
+        <?php endif; ?>
         <td class="actions">
           <button form="lookup-edit-<?= (int)$row['id'] ?>" type="submit" class="btn-small">Save</button>
           <a class="btn btn-small btn-quiet" href="<?= e(url($page)) ?>">Cancel</a>
@@ -114,6 +130,7 @@ function lookup_crud_page(array $opts): void
         <td data-label="Name"><?= e($row['name']) ?></td>
         <?php if ($hasDescription): ?><td data-label="Description"><?= e($row['description'] ?? '') ?></td><?php endif; ?>
         <?php if ($hasSort): ?><td data-label="Sort"><?= (int)$row['sort_order'] ?></td><?php endif; ?>
+        <?php if ($hasEnabled): ?><td data-label="Enabled"><?= $row['enabled'] ? 'Yes' : 'No' ?></td><?php endif; ?>
         <td class="actions">
           <a class="btn btn-small btn-quiet" href="<?= e(url($page, ['edit' => $row['id']])) ?>"><?= $hasDescription ? 'Edit' : 'Rename' ?></a>
           <form method="post" class="inline-form">

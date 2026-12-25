@@ -4,6 +4,10 @@ declare(strict_types=1);
 /** Render the page header. Call page_footer() after the page body. */
 function page_header(string $title, string $active = ''): void
 {
+    if (defined('GROCERY_ADMIN') && GROCERY_ADMIN) {
+        admin_page_header($title, $active);
+        return;
+    }
     $account = current_account();
     $nav = [
         'menu'    => 'Menu',

@@ -9,6 +9,12 @@ return [
     // 'db_user' => 'root',
     // 'db_pass' => '',
 
+    // Independent administration console at <base_url>/admin.php.
+    // Generate a hash with PHP password_hash(); never put a plaintext password here.
+    // 'admin_username' => 'YOUR_ADMIN_USERNAME',
+    // 'admin_password_hash' => 'GENERATED_PASSWORD_HASH',
+    // 'admin_session_name' => 'groceryadminsid',
+
     // IONOS example:
     // 'db_host'        => 'AUTH_DATABASE_HOST',
     // 'db_user'        => 'AUTH_DATABASE_USER',

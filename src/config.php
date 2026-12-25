@@ -46,6 +46,9 @@ function config(): array
         'base_url' => '/grocery',
 
         'session_name' => 'grocerysid',
+        'admin_username' => '',
+        'admin_password_hash' => '',
+        'admin_session_name' => 'groceryadminsid',
     ];
 
     $localFile = dirname(__DIR__) . '/config.local.php';

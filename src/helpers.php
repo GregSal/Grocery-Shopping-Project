@@ -9,7 +9,8 @@ function url(string $page = '', array $params = []): string
         $params = ['p' => $page] + $params;
     }
     $query = $params ? ('?' . http_build_query($params)) : '';
-    return ($base === '' ? '/' : $base . '/') . $query;
+    $entry = defined('GROCERY_ADMIN') && GROCERY_ADMIN ? 'admin.php' : '';
+    return ($base === '' ? '/' : $base . '/') . $entry . $query;
 }
 
 /** HTML-escape. */

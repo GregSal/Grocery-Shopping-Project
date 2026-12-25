@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../store_lib.php';
 
-$db = account_db();
+$db = $GLOBALS['template_editor_db'] ?? account_db();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_verify();

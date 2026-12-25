@@ -63,6 +63,7 @@ try {
         'Fresh auth schema must allow reserved rows.');
 
     $auth->exec('DROP TABLE accounts');
+    $auth->exec('DROP TABLE admin_login_attempts');
     $auth->exec('CREATE TABLE accounts (
         id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         name VARCHAR(80) NOT NULL,
@@ -76,6 +77,7 @@ try {
         UNIQUE KEY uq_accounts_db (db_name)
     ) ENGINE=InnoDB');
     $auth->exec(file_get_contents(__DIR__ . '/../sql/migrations/008_auth_database_pool.sql'));
+    $auth->exec(file_get_contents(__DIR__ . '/../sql/migrations/009_admin_console.sql'));
 
     $template = template_db();
     $template->exec('CREATE TABLE sample (id INT NOT NULL PRIMARY KEY, label VARCHAR(50) NOT NULL)');

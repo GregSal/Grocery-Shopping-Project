@@ -13,7 +13,14 @@ CREATE TABLE accounts (
     db_user       VARCHAR(64)  NULL,
     db_pass       VARCHAR(255) NULL,
     created_at    DATETIME     NOT NULL,
+    database_state VARCHAR(16) NOT NULL DEFAULT 'ready',
     PRIMARY KEY (id),
     UNIQUE KEY uq_accounts_name (name),
     KEY idx_accounts_db (db_name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE admin_login_attempts (
+    client_key CHAR(64) NOT NULL PRIMARY KEY,
+    failures INT UNSIGNED NOT NULL DEFAULT 0,
+    expires_at DATETIME NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

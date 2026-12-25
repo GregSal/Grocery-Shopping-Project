@@ -59,6 +59,84 @@ on narrow screens; recipe and store-placement sorting remains available.
 Several people can share one login. Separate logins may also deliberately
 share a household database; otherwise their data is independent.
 
+## Independent administration
+
+Open `<base_url>/admin.php` directly (locally,
+`http://localhost/grocery/admin.php`). There is no admin link in household
+navigation. The console has one separately configured username/password and
+a separate session; household accounts cannot access it.
+
+Before deploying to an existing installation, apply
+`sql/migrations/009_admin_console.sql` to **only the auth database**, after
+migration 008. Fresh installations use the updated auth schema. No template
+or household schema migration is required for administration.
+
+In private `config.local.php`, set `admin_username` and
+`admin_password_hash`. Administration is disabled until both are configured.
+Generate a hash locally without putting the password in shell history or
+process arguments, for example:
+
+```bash
+read -r -s -p 'New admin password: ' ADMIN_PASSWORD; printf '\n'
+printf '%s' "$ADMIN_PASSWORD" | /opt/lampp/bin/php -r \
+  'echo password_hash(stream_get_contents(STDIN), PASSWORD_DEFAULT), PHP_EOL;'
+unset ADMIN_PASSWORD
+```
+
+Copy the generated hash, not the plaintext password, into the configuration.
+Use HTTPS in production and keep configuration outside the document root.
+Changing the admin username or hash invalidates existing admin sessions.
+Five failed attempts from one client address block login for the remainder of
+a 15-minute window; attempts are persisted in the auth database.
+
+The **household administration** tabs provide:
+
+- **Databases**: inspect registered connections (including existing account
+  records), identify unlinked databases, and count distinct, reachable,
+  verified blank databases ready for signup. Unknown server/hosting databases
+  are not discovered. Register new, already-created blank databases using their
+  credentials; host/user can inherit defaults, but the password must be entered
+  explicitly, even when empty. Stored passwords are never displayed.
+- **Reset**: type the database name to permanently remove its contents while
+  leaving the database itself intact. Linked databases, auth, template and
+  system databases are protected. Maintenance/error databases are excluded
+  from signup and the blank count; use **Erase / retry reset** to recover.
+  Database DDL cannot be rolled back. A failed clear can leave a partially empty
+  database, and a failed final-account deletion can remove the login before
+  clearing finishes. Inspect both tabs before retrying.
+- **Accounts**: type the account name to delete that login. Other logins sharing
+  its database retain their data; deleting the last login clears the database
+  and reserves it for reuse. Deleted account IDs are not recycled, so old
+  sessions cannot become a newly provisioned household.
+- **Shopping lists**: select a registered household database, then select
+  individual completed (`done`) lists. Review their names, creation dates and
+  statuses, and type the database name to confirm deletion. Their lines are
+  deleted too. Active/unselected lists, other households and the template are
+  untouched. Completion dates and date-based bulk cleanup are not provided.
+
+The separate **Template database** tabs edit starter items, recipes/ingredients,
+stores/routes, categories, meal tags, people, seasons, complexity, meal times,
+and four-week menu/settings. They clearly identify the template. Changes affect
+future provisioning only, not existing household databases. Shopping lists and
+date-specific skips are not template-editing features.
+
+Back up household/template data before destructive operations. The console
+does not create IONOS databases or manage provider accounts. Its database users
+need the appropriate schema/data permissions (including dropping existing
+objects for reset). Inventory is a point-in-time observation; readiness and
+links are checked again under the shared signup/administration lock.
+Both provisioning modes can reuse ready reservations; `auto` still creates
+a new database when the pool is exhausted.
+
+Administration integration tests use uniquely named disposable local databases:
+
+```bash
+GROCERY_TEST_ALLOW_WRITES=1 /opt/lampp/bin/php tests/account-provisioning.test.php
+GROCERY_TEST_ALLOW_WRITES=1 /opt/lampp/bin/php tests/admin-console.test.php
+GROCERY_TEST_ALLOW_WRITES=1 /opt/lampp/bin/php tests/admin-http.test.php
+/opt/lampp/bin/php tests/admin-reset-failure.test.php
+```
+
 ## Local development (LAMPP)
 
 Requirements: [XAMPP/LAMPP for Linux](https://www.apachefriends.org/) at
@@ -199,6 +277,8 @@ apache/            local Apache alias snippet
        'template_db_pass' => 'TEMPLATE_DATABASE_PASSWORD',
        'provision_mode' => 'attach',
        'base_url'       => '',             // '' when public/ is the docroot
+       'admin_username' => 'YOUR_ADMIN_USERNAME',
+       'admin_password_hash' => 'GENERATED_ADMIN_PASSWORD_HASH',
    ];
    ```
 
@@ -207,6 +287,32 @@ apache/            local Apache alias snippet
    template database; omit any of them to use the corresponding `db_*`
    value. The configured `db_port` (3306 by default) applies to all databases.
    Keep this file private and outside the public document root.
+
+   **Set up the independent admin login:**
+
+   - Choose an admin username and a strong, unique password, separate from
+     household logins and IONOS/database credentials. Do not use the weak local
+     development credentials in production.
+   - Generate the password hash on a trusted machine using the PHP
+     `password_hash()` command in [Independent administration](#independent-administration).
+     Replace `YOUR_ADMIN_USERNAME` with your chosen username and
+     `GENERATED_ADMIN_PASSWORD_HASH` with the complete generated hash, keeping
+     the hash in single quotes. Never put the plaintext password in configuration
+     or commit the server's `config.local.php`.
+   - For an existing auth database, apply
+     `sql/migrations/009_admin_console.sql` after migration 008, against **only
+     the auth database**, using phpMyAdmin or the mysql CLI. Newly created auth
+     databases loaded from the current `sql/auth_schema.sql` already include
+     these changes; do not apply those migrations again.
+   - Enable HTTPS for the domain and open
+     `https://YOUR_DOMAIN/admin.php` when `public/` is the document root.
+     If using a nonempty `base_url`, include that path before `/admin.php`.
+     Sign in with the chosen admin username and original password, not its
+     hash. No household login is required.
+
+   Administration remains disabled until a username and valid password hash
+   are configured. The default admin session name is separate from the main
+   app's session; keep them different if overriding session settings.
 
 5. **Prepare databases for signup** (`provision_mode = 'attach'`): create
    empty databases in the IONOS control panel. For each database to offer
@@ -220,8 +326,9 @@ apache/            local Apache alias snippet
    Replace `DATABASE_NAME` with the created database name. NULL connection
    fields use the configured `db_host`, `db_user`, and `db_pass`; set them
    explicitly when the database has different connection details. Keep these
-   records and credentials private. A row is available only if both `name`
-   and `password_hash` are NULL and no other account uses its database name.
+   records and credentials private.    A row is available only if both `name`
+   and `password_hash` are NULL, `database_state` is `ready`, and no other
+   account uses the same resolved database endpoint.
    Signup claims one such row and copies the template to its empty database.
    Add more rows as needed; signup reports when none are available.
 

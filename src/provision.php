@@ -72,6 +72,66 @@ function account_db_name(string $accountName): string
     return config()['account_db_prefix'] . $slug;
 }
 
+function with_database_lock(callable $operation): mixed
+{
+    $auth = auth_db();
+    $lock = 'grocery_attach_' . substr(hash('sha256', config()['auth_db']), 0, 40);
+    if ((int)db_val($auth, 'SELECT GET_LOCK(?, 30)', [$lock]) !== 1) {
+        throw new RuntimeException('Database management is busy. Please try again.');
+    }
+    try {
+        return $operation();
+    } finally {
+        if ((int)db_val($auth, 'SELECT RELEASE_LOCK(?)', [$lock]) !== 1) {
+            error_log('Could not release the database management lock.');
+        }
+    }
+}
+
+function database_identity(PDO $db): string
+{
+    $row = $db->query('SELECT @@hostname AS host, @@port AS port, DATABASE() AS name')->fetch();
+    $connection = strtolower((string)$db->getAttribute(PDO::ATTR_CONNECTION_STATUS));
+    $host = rtrim(explode(' via ', $connection, 2)[0], '.');
+    $address = gethostbyname($host);
+    if (in_array($address, ['localhost', '127.0.0.1', '::1'], true)) {
+        $address = 'loopback';
+    }
+    // The endpoint distinguishes separate servers with identical @@hostname values.
+    return $address . '/' . strtolower($row['host']) . ':' . $row['port'] . '/' . $row['name'];
+}
+
+function registered_database_connection(array $row): PDO
+{
+    return db_connect($row['db_name'], $row['db_host'], $row['db_user'], $row['db_pass']);
+}
+
+/** Resolve aliases through the server, so different credentials still identify one database. */
+function registered_database_rows(PDO $target): array
+{
+    $name = $target->query('SELECT DATABASE()')->fetchColumn();
+    $identity = database_identity($target);
+    $rows = db_all(auth_db(), 'SELECT * FROM accounts WHERE db_name = ?', [$name]);
+    return array_values(array_filter($rows, static function (array $row) use ($identity): bool {
+        return database_identity(registered_database_connection($row)) === $identity;
+    }));
+}
+
+function database_protected(PDO $target): bool
+{
+    $name = strtolower((string)$target->query('SELECT DATABASE()')->fetchColumn());
+    if (in_array($name, ['mysql', 'information_schema', 'performance_schema', 'sys'], true)) {
+        return true;
+    }
+    $identity = database_identity($target);
+    return $identity === database_identity(auth_db()) || $identity === database_identity(template_db());
+}
+
+function database_has_login(array $row): bool
+{
+    return $row['name'] !== null || $row['password_hash'] !== null;
+}
+
 /**
  * Create a new account. In attach mode, an empty $dbOverrides claims a
  * reserved database; otherwise it supplies db_name/db_host/db_user/db_pass.
@@ -79,24 +139,7 @@ function account_db_name(string $accountName): string
  */
 function create_account(string $name, string $password, array $dbOverrides = []): int
 {
-    $cfg  = config();
-    $auth = auth_db();
-
-    if ($cfg['provision_mode'] === 'attach') {
-        $lock = 'grocery_attach_' . substr(hash('sha256', $cfg['auth_db']), 0, 40);
-        if ((int)db_val($auth, 'SELECT GET_LOCK(?, 30)', [$lock]) !== 1) {
-            throw new RuntimeException('Account creation is busy. Please try again.');
-        }
-        try {
-            return create_account_with_lock($name, $password, $dbOverrides);
-        } finally {
-            if ((int)db_val($auth, 'SELECT RELEASE_LOCK(?)', [$lock]) !== 1) {
-                error_log('Could not release the account provisioning lock.');
-            }
-        }
-    }
-
-    return create_account_with_lock($name, $password, $dbOverrides);
+    return with_database_lock(static fn(): int => create_account_with_lock($name, $password, $dbOverrides));
 }
 
 function create_account_with_lock(string $name, string $password, array $dbOverrides): int
@@ -108,21 +151,40 @@ function create_account_with_lock(string $name, string $password, array $dbOverr
         throw new RuntimeException('An account with that name already exists.');
     }
 
-    if ($cfg['provision_mode'] === 'attach' && $dbOverrides === []) {
+    if (!in_array($cfg['provision_mode'], ['auto', 'attach'], true)) {
+        throw new RuntimeException('Invalid database provisioning mode.');
+    }
+
+    if ($dbOverrides === []) {
+        $reserved = null;
+        foreach (db_all($auth,
+            "SELECT * FROM accounts WHERE name IS NULL AND password_hash IS NULL
+             AND db_name <> '' AND database_state = 'ready' ORDER BY id") as $candidate) {
+            try {
+                $connection = registered_database_connection($candidate);
+                $related = registered_database_rows($connection);
+                $protected = database_protected($connection);
+            } catch (PDOException $ex) {
+                error_log('Reserved database inspection failed for registry ID ' . (int)$candidate['id']
+                    . ' (SQLSTATE ' . $ex->getCode() . ').');
+                db_exec($auth, "UPDATE accounts SET database_state = 'error' WHERE id = ?", [$candidate['id']]);
+                continue;
+            }
+            if ($protected || array_filter($related, 'database_has_login')
+                || array_filter($related, static fn(array $r): bool => $r['database_state'] !== 'ready')) {
+                continue;
+            }
+            $reserved = $candidate;
+            break;
+        }
+        if ($reserved === null && $cfg['provision_mode'] === 'attach') {
+            throw new RuntimeException('No reserved databases are available. Please contact the administrator.');
+        }
+    }
+
+    if (isset($reserved)) {
         $auth->beginTransaction();
         try {
-            $reserved = db_row($auth,
-                'SELECT a.* FROM accounts a
-                 WHERE a.name IS NULL AND a.password_hash IS NULL AND a.db_name <> \'\'
-                   AND NOT EXISTS (
-                       SELECT 1 FROM accounts used
-                       WHERE used.db_name = a.db_name
-                         AND (used.name IS NOT NULL OR used.password_hash IS NOT NULL)
-                   )
-                 ORDER BY a.id LIMIT 1 FOR UPDATE');
-            if ($reserved === null) {
-                throw new RuntimeException('No reserved databases are available. Please contact the administrator.');
-            }
             db_exec($auth,
                 'UPDATE accounts SET name = ?, password_hash = ?, created_at = NOW() WHERE id = ?',
                 [$name, password_hash($password, PASSWORD_DEFAULT), $reserved['id']]);
@@ -134,6 +196,7 @@ function create_account_with_lock(string $name, string $password, array $dbOverr
             if ($auth->inTransaction()) {
                 $auth->rollBack();
             }
+            db_exec($auth, "UPDATE accounts SET database_state = 'error' WHERE id = ?", [$reserved['id']]);
             throw $ex;
         }
     }
@@ -168,14 +231,31 @@ function create_account_with_lock(string $name, string $password, array $dbOverr
         throw new RuntimeException('Invalid database provisioning mode.');
     }
 
-    if ($cfg['provision_mode'] === 'auto' || !$target->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN)) {
-        provision_account_db($target);
+    if (database_protected($target)) {
+        throw new RuntimeException('This database is protected.');
+    }
+    $related = registered_database_rows($target);
+    if (array_filter($related, static fn(array $r): bool => $r['database_state'] !== 'ready')) {
+        throw new RuntimeException('This database is unavailable pending administrator recovery.');
     }
 
-    $stmt = $auth->prepare(
-        'INSERT INTO accounts (name, password_hash, db_name, db_host, db_user, db_pass, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, NOW())'
-    );
-    $stmt->execute([$name, password_hash($password, PASSWORD_DEFAULT), $dbName, $host, $user, $pass]);
+    $copying = false;
+    try {
+        if ($cfg['provision_mode'] === 'auto' || !$target->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN)) {
+            $copying = true;
+            provision_account_db($target);
+        }
+        db_exec($auth,
+            'INSERT INTO accounts (name, password_hash, db_name, db_host, db_user, db_pass, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, NOW())',
+            [$name, password_hash($password, PASSWORD_DEFAULT), $dbName, $host, $user, $pass]);
+    } catch (Throwable $ex) {
+        if ($copying) {
+            db_exec($auth, "INSERT INTO accounts
+                (db_name, db_host, db_user, db_pass, database_state, created_at)
+                VALUES (?, ?, ?, ?, 'error', NOW())", [$dbName, $host, $user, $pass]);
+        }
+        throw $ex;
+    }
     return (int)$auth->lastInsertId();
 }

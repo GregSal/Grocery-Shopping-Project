@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-$db = account_db();
+$db = $GLOBALS['template_editor_db'] ?? account_db();
 $filterParams = array_filter(['cat' => $_GET['cat'] ?? null, 'q' => $_GET['q'] ?? null],
     static fn($value) => $value !== null && $value !== '');
 

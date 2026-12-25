@@ -3,7 +3,8 @@ declare(strict_types=1);
 
 require __DIR__ . '/../menu_lib.php';
 
-$db = account_db();
+$db = $GLOBALS['template_editor_db'] ?? account_db();
+$templateMode = isset($GLOBALS['template_editor_db']);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_verify();
@@ -68,6 +69,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($action === 'toggle_skip') {
+        if ($templateMode) {
+            flash('error', 'Date-specific skips cannot be edited in the template.');
+            redirect('menu');
+        }
         $date = $_POST['date'] ?? '';
         $mealTimeId = (int)($_POST['meal_time_id'] ?? 0);
         if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) && $mealTimeId > 0) {
@@ -195,7 +200,7 @@ foreach (db_all($db, 'SELECT * FROM menu_leftovers WHERE week_no = ?', [$week]) 
 $dayNames = [1 => 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
 // "This week" strip: today + 6 days with skip toggles.
-$thisWeek = expand_menu($db, $today, 7);
+$thisWeek = $templateMode ? [] : expand_menu($db, $today, 7);
 
 page_header('Menu planning', 'menu');
 ?>
@@ -414,6 +419,7 @@ page_header('Menu planning', 'menu');
   <p><button type="submit" data-unsaved-save>Save week <?= $week ?></button></p>
 </form>
 
+<?php if (!$templateMode): ?>
 <div class="card">
   <h2>This week (<?= e($today->format('M j')) ?> – <?= e($today->modify('+6 days')->format('M j')) ?>)</h2>
   <p class="small muted">Skip meals you won't cook — skipped meals are left out of shopping suggestions.</p>
@@ -452,5 +458,6 @@ page_header('Menu planning', 'menu');
   </table>
   </div>
 </div>
+<?php endif; ?>
 <?php
 page_footer();
