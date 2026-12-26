@@ -28,6 +28,7 @@ function check_http(bool $condition, string $message): void
 }
 require __DIR__ . '/../src/db.php';
 require __DIR__ . '/../src/provision.php';
+require __DIR__ . '/../src/connection_file.php';
 
 $server = db_connect(null);
 $created = [];
@@ -54,7 +55,7 @@ function fixture_file(string $path, string $contents): void
     $files[] = $path;
 }
 try {
-    foreach (['auth', 'template', 'pool'] as $name) {
+    foreach (['auth', 'template', 'pool', 'import_blank', 'import_bad'] as $name) {
         $database = $prefix . $name;
         $server->exec('CREATE DATABASE `' . $database . '`');
         $created[] = $database;
@@ -89,7 +90,7 @@ try {
     }
     check_http($ready !== false, 'Fixture HTTP server did not become ready.');
 
-    $request = static function (string $path, array &$cookies, ?array $data = null) use ($address): array {
+    $request = static function (string $path, array &$cookies, ?array $data = null, ?string $file = null) use ($address): array {
         $headers = ['Connection: close'];
         if ($cookies) {
             $headers[] = 'Cookie: ' . implode('; ', array_map(
@@ -97,7 +98,18 @@ try {
                 array_keys($cookies), array_values($cookies)));
         }
         $body = $data === null ? '' : http_build_query($data);
-        if ($data !== null) { $headers[] = 'Content-Type: application/x-www-form-urlencoded'; }
+        if ($file !== null) {
+            $boundary = 'grocery-test-' . bin2hex(random_bytes(12));
+            $body = '';
+            foreach ($data ?? [] as $key => $value) {
+                $body .= "--$boundary\r\nContent-Disposition: form-data; name=\"$key\"\r\n\r\n$value\r\n";
+            }
+            $body .= "--$boundary\r\nContent-Disposition: form-data; name=\"connection_file\"; filename=\"test.gdb\"\r\n"
+                . "Content-Type: application/octet-stream\r\n\r\n" . $file . "\r\n--$boundary--\r\n";
+            $headers[] = 'Content-Type: multipart/form-data; boundary=' . $boundary;
+        } elseif ($data !== null) {
+            $headers[] = 'Content-Type: application/x-www-form-urlencoded';
+        }
         $context = stream_context_create(['http' => [
             'method' => $data === null ? 'GET' : 'POST', 'header' => implode("\r\n", $headers),
             'content' => $body, 'ignore_errors' => true, 'follow_location' => 0, 'timeout' => 10,
@@ -106,11 +118,16 @@ try {
         if ($response === false) { throw new RuntimeException('Fixture HTTP request failed.'); }
         $status = (int)explode(' ', $http_response_header[0])[1];
         $location = '';
+        $responseHeaders = [];
         foreach ($http_response_header as $header) {
             if (preg_match('/^Set-Cookie: ([^=]+)=([^;]*)/i', $header, $match)) { $cookies[$match[1]] = $match[2]; }
             if (stripos($header, 'Location: ') === 0) { $location = substr($header, 10); }
+            if (str_contains($header, ':')) {
+                [$headerName, $headerValue] = explode(':', $header, 2);
+                $responseHeaders[strtolower($headerName)] = trim($headerValue);
+            }
         }
-        return ['status' => $status, 'body' => $response, 'location' => $location];
+        return ['status' => $status, 'body' => $response, 'location' => $location, 'headers' => $responseHeaders];
     };
     $token = static function (array $response): string {
         check_http(preg_match('/name="csrf" value="([^"]+)"/', $response['body'], $match) === 1, 'Missing CSRF field.');
@@ -198,6 +215,74 @@ PHP;
     check_http($response['location'] === '/admin.php?p=login', 'Household identity must not grant admin access.');
     $account = db_row(auth_db(), 'SELECT * FROM accounts WHERE name = ?', ['HTTP household']);
     check_http($account !== null, 'Fixture signup must create an account.');
+    $databasePage = $request('/admin.php?p=databases', $adminCookies);
+    $exportInput = ['csrf' => $token($databasePage), 'action' => 'export', 'id' => $account['id'],
+        'file_password' => 'file-secret', 'file_password_confirm' => 'file-secret', 'confirm_export' => 'yes'];
+    $bad = $request('/admin.php?p=databases', $adminCookies, array_replace($exportInput, ['csrf' => 'wrong']));
+    check_http($bad['status'] === 400, 'Export must verify CSRF.');
+    $unauthorized = [];
+    $adminLoginPage = $request('/admin.php?p=login', $unauthorized);
+    $bad = $request('/admin.php?p=databases', $unauthorized, array_replace($exportInput, ['csrf' => $token($adminLoginPage)]));
+    check_http($bad['location'] === '/admin.php?p=login', 'Export must require administrator authentication.');
+    $export = $request('/admin.php?p=databases', $adminCookies, $exportInput);
+    check_http($export['status'] === 200 && ($export['headers']['content-type'] ?? '') === 'application/octet-stream'
+        && str_contains($export['headers']['content-disposition'] ?? '', 'attachment')
+        && str_contains($export['headers']['cache-control'] ?? '', 'no-store'),
+        'Admin export must return a non-cacheable attachment.');
+    $connectionFile = $export['body'];
+    $fileDetails = connection_file_decode($connectionFile, 'file-secret');
+    check_http($fileDetails['db_name'] === $prefix . 'pool' && $fileDetails['db_port'] === (int)$config['db_port'],
+        'Export must contain the selected effective connection and port.');
+    db_exec(auth_db(), 'INSERT INTO accounts (db_name, created_at) VALUES (?, NOW())', [$config['auth_db']]);
+    $protectedId = (int)auth_db()->lastInsertId();
+    $bad = $request('/admin.php?p=databases', $adminCookies, array_replace($exportInput, ['id' => $protectedId]));
+    check_http($bad['status'] === 302, 'Protected database exports must be rejected.');
+    $protectedPage = $request('/admin.php?p=databases', $adminCookies);
+    check_http(str_contains($protectedPage['body'], 'protected'), 'Protected export rejection must be visible.');
+    db_exec(auth_db(), 'DELETE FROM accounts WHERE id = ?', [$protectedId]);
+    $importCookies = [];
+    $signupPage = $request('/index.php?p=signup', $importCookies);
+    $signupInput = ['csrf' => $token($signupPage), 'name' => 'Imported HTTP household',
+        'password' => 'import-fixture-password', 'password2' => 'import-fixture-password',
+        'database_choice' => 'import', 'file_password' => 'incorrect'];
+    $bad = $request('/index.php?p=signup', $importCookies, $signupInput, $connectionFile);
+    check_http(str_contains($bad['body'], 'incorrect') && db_row(auth_db(), 'SELECT id FROM accounts WHERE name = ?', ['Imported HTTP household']) === null,
+        'A wrong file password must not create a signup.');
+    $validInput = array_replace($signupInput, ['file_password' => 'file-secret']);
+    $protectedFile = connection_file_encode(array_replace($fileDetails, ['db_name' => $config['auth_db']]), 'file-secret');
+    $bad = $request('/index.php?p=signup', $importCookies, $validInput, $protectedFile);
+    check_http(str_contains($bad['body'], 'protected') && db_row(auth_db(), 'SELECT id FROM accounts WHERE name = ?', ['Imported HTTP household']) === null,
+        'Signup must reject protected databases even in a valid encrypted file.');
+    db_connect($prefix . 'import_bad')->exec('CREATE TABLE unrelated (id INT)');
+    $incompatibleFile = connection_file_encode(array_replace($fileDetails, ['db_name' => $prefix . 'import_bad']), 'file-secret');
+    $bad = $request('/index.php?p=signup', $importCookies, $validInput, $incompatibleFile);
+    check_http(str_contains($bad['body'], 'required household schema') && db_row(auth_db(), 'SELECT id FROM accounts WHERE name = ?', ['Imported HTTP household']) === null,
+        'Signup must reject incompatible nonempty databases.');
+    $config['provision_mode'] = 'auto';
+    file_put_contents($root . '/config.local.php', "<?php\nreturn " . var_export($config, true) . ";\n");
+    try {
+        $response = $request('/index.php?p=signup', $importCookies, array_replace($signupInput, ['file_password' => 'file-secret']), $connectionFile);
+        check_http($response['location'] === '/?p=home', 'Signup in auto mode must attach the imported existing database.');
+    } finally {
+        $config['provision_mode'] = 'attach';
+        file_put_contents($root . '/config.local.php', "<?php\nreturn " . var_export($config, true) . ";\n");
+    }
+    $imported = db_row(auth_db(), 'SELECT id, db_name, db_port FROM accounts WHERE name = ?', ['Imported HTTP household']);
+    check_http($imported !== null && $imported['db_name'] === $prefix . 'pool'
+        && (int)$imported['db_port'] === (int)$config['db_port'], 'Imported signup must retain the port and share the household.');
+    $adminAccountsPage = $request('/admin.php?p=accounts', $adminCookies);
+    $response = $request('/admin.php?p=accounts', $adminCookies, [
+        'csrf' => $token($adminAccountsPage), 'action' => 'delete-account', 'id' => $imported['id'], 'confirmation' => 'Imported HTTP household',
+    ]);
+    check_http($response['status'] === 302, 'Temporary shared login must be removable without clearing the database.');
+    $blankFile = connection_file_encode(array_replace($fileDetails, ['db_name' => $prefix . 'import_blank']), 'file-secret');
+    $blankCookies = [];
+    $blankSignup = $request('/index.php?p=signup', $blankCookies);
+    $blankInput = array_replace($signupInput, ['csrf' => $token($blankSignup), 'name' => 'Blank import fixture', 'file_password' => 'file-secret']);
+    $response = $request('/index.php?p=signup', $blankCookies, $blankInput, $blankFile);
+    check_http($response['location'] === '/?p=home'
+        && db_val(db_connect($prefix . 'import_blank'), 'SELECT name FROM items WHERE id = 1') === 'HTTP fixture ingredient',
+        'Signup import in attach mode must initialize a blank database from the template.');
     $adminAccounts = $request('/admin.php?p=accounts', $adminCookies);
     check_http(str_contains($adminAccounts['body'], 'Reset password'), 'The Accounts page must offer password reset.');
     $resetInput = [
@@ -240,6 +325,12 @@ PHP;
         && !str_contains($accountPage['body'], 'Database connection'),
         'Account settings must be hidden until the current password is verified.');
     $accountCsrf = $token($accountPage);
+    $lockedExport = $request('/index.php?p=account', $householdCookies, [
+        'csrf' => $accountCsrf, 'action' => 'export', 'current_password' => 'fixture-household-password',
+        'file_password' => 'file-secret', 'file_password_confirm' => 'file-secret', 'confirm_export' => 'yes',
+    ]);
+    check_http(!isset($lockedExport['headers']['content-disposition']) && str_contains($lockedExport['body'], 'Enter your current account password to open Account.'),
+        'Account export must not bypass the account unlock.');
     $response = $request('/index.php?p=account', $householdCookies, [
         'csrf' => $accountCsrf, 'action' => 'name', 'current_password' => 'fixture-household-password', 'name' => 'Unexpected rename',
     ]);
@@ -262,6 +353,34 @@ PHP;
     $accountPage = $request('/index.php?p=account', $householdCookies);
     check_http($accountPage['status'] === 200 && str_contains($accountPage['body'], 'Database connection')
         && !str_contains($accountPage['body'], 'fixture-household-password'), 'Account page must not display passwords.');
+    $accountExport = [
+        'csrf' => $token($accountPage), 'action' => 'export', 'current_password' => 'fixture-household-password',
+        'file_password' => 'account-file-password', 'file_password_confirm' => 'account-file-password', 'confirm_export' => 'yes',
+    ];
+    $bad = $request('/index.php?p=account', $householdCookies, array_replace($accountExport, ['current_password' => 'wrong']));
+    check_http(str_contains($bad['body'], 'Current account password is incorrect.'), 'Account export must recheck the account password.');
+    $export = $request('/index.php?p=account', $householdCookies, $accountExport);
+    check_http(($export['headers']['content-type'] ?? '') === 'application/octet-stream'
+        && connection_file_decode($export['body'], 'account-file-password')['db_name'] === $prefix . 'pool',
+        'Account export must provide an encrypted file for its current database.');
+    $importInput = ['csrf' => $token($accountPage), 'action' => 'import', 'current_password' => 'fixture-household-password',
+        'file_password' => 'bad', 'confirm_database' => 'yes'];
+    $bad = $request('/index.php?p=account', $householdCookies, array_replace($importInput, ['current_password' => 'wrong']), $export['body']);
+    check_http(str_contains($bad['body'], 'Current account password is incorrect.'),
+        'Account import must verify the current account password.');
+    $bad = $request('/index.php?p=account', $householdCookies, $importInput, $export['body']);
+    check_http(str_contains($bad['body'], 'incorrect')
+        && db_val(auth_db(), 'SELECT db_name FROM accounts WHERE id = ?', [$account['id']]) === $prefix . 'pool',
+        'Incorrect file passwords must leave the account database unchanged.');
+    $response = $request('/index.php?p=account', $householdCookies, array_replace($importInput, ['file_password' => 'file-secret']), $blankFile);
+    check_http($response['location'] === '/?p=account'
+        && db_val(auth_db(), 'SELECT db_name FROM accounts WHERE id = ?', [$account['id']]) === $prefix . 'import_blank'
+        && db_val(db_connect($prefix . 'pool'), 'SELECT name FROM items WHERE id = 1') === 'HTTP fixture ingredient',
+        'Account import must switch households without changing the previous data.');
+    $response = $request('/index.php?p=account', $householdCookies, array_replace($importInput, ['file_password' => 'account-file-password']), $export['body']);
+    check_http($response['location'] === '/?p=account'
+        && db_val(auth_db(), 'SELECT db_name FROM accounts WHERE id = ?', [$account['id']]) === $prefix . 'pool',
+        'Account import must be able to reconnect to the previous household.');
     $response = $request('/index.php?p=account', $householdCookies, [
         'csrf' => $token($accountPage), 'action' => 'password', 'current_password' => 'incorrect',
         'new_password' => 'x', 'password_confirm' => 'x',

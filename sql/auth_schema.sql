@@ -10,6 +10,7 @@ CREATE TABLE accounts (
     password_hash VARCHAR(255) NULL,
     db_name       VARCHAR(64)  NOT NULL,
     db_host       VARCHAR(255) NULL,
+    db_port       SMALLINT UNSIGNED NULL,
     db_user       VARCHAR(64)  NULL,
     db_pass       VARCHAR(255) NULL,
     created_at    DATETIME     NOT NULL,

@@ -33,10 +33,12 @@ function fixture(withDialog = true) {
   });
   const forms = Array.from({ length: 5 }, () => {
     const input = { required: true, value: '' };
+    const fileFields = [{ value: '' }, { value: '' }];
     const label = { style: {}, querySelector() { return input; } };
     return Object.assign(element(), {
-      input, label, submissions: [],
+      input, label, fileFields, submissions: [],
       querySelector(selector) { return selector === '[data-account-password]' ? label : input; },
+      querySelectorAll() { return fileFields; },
       requestSubmit(button) {
         const event = this.fire('submit', { submitter: button });
         if (!event.defaultPrevented) this.submissions.push({ button, password: input.value });
@@ -71,6 +73,16 @@ test('each account change prompts and preserves the clicked action', () => {
     assert.equal(password.value, '');
     assert.equal(dialog.open, false);
   }
+});
+
+test('submitted connection passwords are cleared from the form after form data is captured', () => {
+  const { forms } = fixture();
+  forms[0].input.value = 'account password';
+  forms[0].fileFields[0].value = 'file password';
+  forms[0].fileFields[1].value = 'file password';
+  forms[0].fire('formdata');
+  assert.equal(forms[0].input.value, '');
+  assert.deepEqual(forms[0].fileFields.map((field) => field.value), ['', '']);
 });
 
 test('cancelling does not submit and browsers without dialogs keep inline inputs', () => {

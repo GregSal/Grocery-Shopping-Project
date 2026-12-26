@@ -53,6 +53,7 @@ function account_connection_details(array $account, array $input): array
 {
     $name = trim(account_input($input, 'db_name'));
     $host = trim(account_input($input, 'db_host')) ?: null;
+    $port = db_optional_port(account_input($input, 'db_port'));
     $user = trim(account_input($input, 'db_user')) ?: null;
     $replace = account_input($input, 'password_choice');
     if (!in_array($replace, ['keep', 'replace'], true) || ($replace === 'keep' && $account['db_name'] === '')) {
@@ -65,7 +66,7 @@ function account_connection_details(array $account, array $input): array
         || ($pass !== null && strlen($pass) > 255)) {
         throw new DomainException('Invalid database connection details.');
     }
-    return ['db_name' => $name, 'db_host' => $host, 'db_user' => $user, 'db_pass' => $pass];
+    return ['db_name' => $name, 'db_host' => $host, 'db_user' => $user, 'db_pass' => $pass, 'db_port' => $port];
 }
 
 /** Ignore only the current account's stale connection when repairing its settings. */
@@ -119,9 +120,9 @@ function account_verify_household_schema(PDO $target): void
                 throw new DomainException('The database does not have the required household schema. Apply any outstanding migrations first.');
             }
         }
-        if ($tableCount === 0) {
-            throw new RuntimeException('Template database has no tables.');
-        }
+    }
+    if ($tableCount === 0) {
+        throw new RuntimeException('Template database has no tables.');
     }
 }
 
@@ -140,7 +141,8 @@ function account_preserve_old_database(array $account, ?PDO $target): void
             $targetName = $target->query('SELECT DATABASE()')->fetchColumn();
             $targetHost = $target->getAttribute(PDO::ATTR_CONNECTION_STATUS);
             if ($account['db_name'] === $targetName
-                && strtolower(explode(' via ', $targetHost, 2)[0]) === strtolower($account['db_host'] ?: config()['db_host'])) {
+                && strtolower(explode(' via ', $targetHost, 2)[0]) === strtolower($account['db_host'] ?: config()['db_host'])
+                && (int)($account['db_port'] ?? config()['db_port']) === (int)$target->query('SELECT @@port')->fetchColumn()) {
                 return;
             }
         }
@@ -156,13 +158,13 @@ function account_preserve_old_database(array $account, ?PDO $target): void
         error_log('Previous account database connection could not be inspected (SQLSTATE ' . $ex->getCode() . ').');
     }
     $other = db_row(auth_db(), 'SELECT id FROM accounts WHERE id <> ? AND db_name = ?
-        AND db_host <=> ? AND db_user <=> ? AND db_pass <=> ? LIMIT 1', [
-        $account['id'], $account['db_name'], $account['db_host'], $account['db_user'], $account['db_pass'],
+        AND db_host <=> ? AND db_user <=> ? AND db_pass <=> ? AND db_port <=> ? LIMIT 1', [
+        $account['id'], $account['db_name'], $account['db_host'], $account['db_user'], $account['db_pass'], $account['db_port'],
     ]);
     if ($other === null) {
-        db_exec(auth_db(), 'INSERT INTO accounts (db_name, db_host, db_user, db_pass, database_state, created_at)
-            VALUES (?, ?, ?, ?, ?, NOW())', [
-            $account['db_name'], $account['db_host'], $account['db_user'], $account['db_pass'], $account['database_state'],
+        db_exec(auth_db(), 'INSERT INTO accounts (db_name, db_host, db_user, db_pass, db_port, database_state, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, NOW())', [
+            $account['db_name'], $account['db_host'], $account['db_user'], $account['db_pass'], $account['db_port'], $account['database_state'],
         ]);
     }
 }
@@ -188,16 +190,16 @@ function account_reserved_database(): ?array
     return null;
 }
 
-function account_change_database(int $id, array $input): void
+function account_change_database(int $id, array $input, ?array $importedDetails = null): void
 {
-    with_database_lock(static function () use ($id, $input): void {
+    with_database_lock(static function () use ($id, $input, $importedDetails): void {
         $account = account_verified_row($id, account_input($input, 'current_password'));
         if (account_input($input, 'confirm_database') !== 'yes') {
             throw new DomainException('Confirm the database change first.');
         }
         $action = account_input($input, 'action');
         $target = null;
-        $details = ['db_name' => '', 'db_host' => null, 'db_user' => null, 'db_pass' => null];
+        $details = ['db_name' => '', 'db_host' => null, 'db_user' => null, 'db_pass' => null, 'db_port' => null];
         $initialize = false;
         $related = [];
         if ($action === 'fresh') {
@@ -206,7 +208,7 @@ function account_change_database(int $id, array $input): void
             }
             $reserved = account_reserved_database();
             if ($reserved !== null) {
-                $details = array_intersect_key($reserved, $details);
+                $details = array_replace($details, array_intersect_key($reserved, $details));
                 $target = registered_database_connection($reserved);
             } elseif (config()['provision_mode'] === 'auto') {
                 $server = db_connect(null);
@@ -215,8 +217,8 @@ function account_change_database(int $id, array $input): void
                     . ' CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
                 $registryId = null;
                 try {
-                    db_exec(auth_db(), 'INSERT INTO accounts (db_name, db_host, db_user, db_pass, created_at)
-                        VALUES (?, ?, ?, ?, NOW())', array_values($details));
+                    db_exec(auth_db(), 'INSERT INTO accounts (db_name, db_host, db_user, db_pass, db_port, created_at)
+                        VALUES (?, ?, ?, ?, ?, NOW())', array_values($details));
                     $registryId = (int)auth_db()->lastInsertId();
                     $target = registered_database_connection($details);
                 } catch (Throwable $ex) {
@@ -231,8 +233,10 @@ function account_change_database(int $id, array $input): void
                 throw new DomainException('No reserved databases are available. Enter an empty pre-created database instead.');
             }
             $initialize = true;
-        } elseif (in_array($action, ['connect', 'fresh_manual'], true)) {
-            $details = account_connection_details($account, $input);
+        } elseif (in_array($action, ['connect', 'fresh_manual', 'import'], true)) {
+            $details = $action === 'import'
+                ? ($importedDetails ?? throw new DomainException('A connection file is required.'))
+                : account_connection_details($account, $input);
             $target = registered_database_connection($details);
         } elseif ($action !== 'disconnect') {
             throw new DomainException('Unknown database action.');
@@ -252,7 +256,8 @@ function account_change_database(int $id, array $input): void
             }
             if ($blank) {
                 $sameEndpoint = $account['db_name'] === $details['db_name']
-                    && strtolower($account['db_host'] ?: config()['db_host']) === strtolower($details['db_host'] ?: config()['db_host']);
+                    && strtolower($account['db_host'] ?: config()['db_host']) === strtolower($details['db_host'] ?: config()['db_host'])
+                    && (int)($account['db_port'] ?? config()['db_port']) === (int)($details['db_port'] ?? config()['db_port']);
                 if ($sameEndpoint || array_filter($related, 'database_has_login')) {
                     throw new DomainException('A database linked to an account cannot be initialized.');
                 }
@@ -265,8 +270,8 @@ function account_change_database(int $id, array $input): void
         $recoveryIds = [];
         if ($initialize) {
             if (!$related) {
-                db_exec(auth_db(), "INSERT INTO accounts (db_name, db_host, db_user, db_pass, database_state, created_at)
-                    VALUES (?, ?, ?, ?, 'maintenance', NOW())", array_values($details));
+                db_exec(auth_db(), "INSERT INTO accounts (db_name, db_host, db_user, db_pass, db_port, database_state, created_at)
+                    VALUES (?, ?, ?, ?, ?, 'maintenance', NOW())", array_values($details));
                 $recoveryIds[] = (int)auth_db()->lastInsertId();
             } else {
                 foreach ($related as $row) {
@@ -282,7 +287,7 @@ function account_change_database(int $id, array $input): void
             $auth = auth_db();
             $auth->beginTransaction();
             account_preserve_old_database($account, $target);
-            db_exec($auth, "UPDATE accounts SET db_name = ?, db_host = ?, db_user = ?, db_pass = ?, database_state = 'ready' WHERE id = ?",
+            db_exec($auth, "UPDATE accounts SET db_name = ?, db_host = ?, db_user = ?, db_pass = ?, db_port = ?, database_state = 'ready' WHERE id = ?",
                 [...array_values($details), $id]);
             foreach ($recoveryIds as $recoveryId) {
                 db_exec($auth, "UPDATE accounts SET database_state = 'ready' WHERE id = ?", [$recoveryId]);

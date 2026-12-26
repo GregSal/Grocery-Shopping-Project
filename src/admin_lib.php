@@ -51,7 +51,7 @@ function admin_database_inventory(): array
 {
     $groups = [];
     foreach (db_all(auth_db(), "SELECT * FROM accounts WHERE db_name <> '' ORDER BY id") as $row) {
-        $key = strtolower($row['db_host'] ?: config()['db_host']) . '/' . $row['db_name'];
+        $key = strtolower($row['db_host'] ?: config()['db_host']) . ':' . ($row['db_port'] ?? config()['db_port']) . '/' . $row['db_name'];
         $status = 'Unreachable';
         $blank = false;
         try {
@@ -98,6 +98,7 @@ function admin_register_database(array $input): int
         $name = trim(admin_text($input, 'db_name'));
         $host = trim(admin_text($input, 'db_host')) ?: null;
         $user = trim(admin_text($input, 'db_user')) ?: null;
+        $port = db_optional_port(admin_text($input, 'db_port'));
         $pass = admin_text($input, 'db_pass');
         if ($name === '' || strlen($name) > 64 || preg_match('/[;=\x00-\x1f\x7f]/', $name)
             || ($host !== null && (strlen($host) > 255 || preg_match('/[;=\x00-\x20\x7f]/', $host)))
@@ -105,7 +106,7 @@ function admin_register_database(array $input): int
             || strlen($pass) > 255) {
             throw new DomainException('Invalid database connection details.');
         }
-        $target = db_connect($name, $host, $user, $pass);
+        $target = db_connect($name, $host, $user, $pass, $port);
         if (database_protected($target)) {
             throw new DomainException('This database is protected.');
         }
@@ -115,8 +116,8 @@ function admin_register_database(array $input): int
         if (!admin_database_empty($target)) {
             throw new DomainException('The database must be completely blank before registration.');
         }
-        db_exec(auth_db(), 'INSERT INTO accounts (db_name, db_host, db_user, db_pass, created_at)
-            VALUES (?, ?, ?, ?, NOW())', [$name, $host, $user, $pass]);
+        db_exec(auth_db(), 'INSERT INTO accounts (db_name, db_host, db_user, db_pass, db_port, created_at)
+            VALUES (?, ?, ?, ?, ?, NOW())', [$name, $host, $user, $pass, $port]);
         return (int)auth_db()->lastInsertId();
     });
 }
@@ -227,9 +228,9 @@ function admin_delete_account(int $id, string $confirmation): bool
         $auth->beginTransaction();
         try {
             db_exec($auth, "INSERT INTO accounts
-                (db_name, db_host, db_user, db_pass, database_state, created_at)
-                VALUES (?, ?, ?, ?, 'maintenance', NOW())",
-                [$account['db_name'], $account['db_host'], $account['db_user'], $account['db_pass']]);
+                (db_name, db_host, db_user, db_pass, db_port, database_state, created_at)
+                VALUES (?, ?, ?, ?, ?, 'maintenance', NOW())",
+                [$account['db_name'], $account['db_host'], $account['db_user'], $account['db_pass'], $account['db_port']]);
             $reservation = (int)$auth->lastInsertId();
             foreach ($related as $row) {
                 db_exec($auth, "UPDATE accounts SET database_state = 'maintenance' WHERE id = ?", [$row['id']]);

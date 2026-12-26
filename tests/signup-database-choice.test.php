@@ -8,6 +8,7 @@ function page_header(string $title): void {}
 function page_footer(): void {}
 function url(string $page): string { return $page; }
 function e(string $value): string { return htmlspecialchars($value, ENT_QUOTES, 'UTF-8'); }
+require __DIR__ . '/../src/db.php';
 function create_account(string $name, string $password, array $overrides = []): int
 {
     $GLOBALS['account_request'] = [$name, $password, $overrides];
@@ -49,6 +50,7 @@ check($GLOBALS['csrf_verified'] && $GLOBALS['account_request'][2] === [
     'db_host' => 'db.example',
     'db_user' => 'database_user',
     'db_pass' => '',
+    'db_port' => null,
 ], 'Manual signup must pass the supplied database details, including an empty password.');
 
 $html = submit_signup(['database_choice' => 'invalid']);

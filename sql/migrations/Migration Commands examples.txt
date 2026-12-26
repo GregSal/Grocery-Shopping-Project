@@ -21,3 +21,5 @@
 /opt/lampp/bin/mysql -h 127.0.0.1 -u root grocery_auth < sql/migrations/008_auth_database_pool.sql
 
 /opt/lampp/bin/mysql -h 127.0.0.1 -u root grocery_auth < sql/migrations/009_admin_console.sql
+
+/opt/lampp/bin/mysql -h 127.0.0.1 -u root grocery_auth < sql/migrations/010_account_database_port.sql

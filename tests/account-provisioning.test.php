@@ -78,6 +78,12 @@ try {
     ) ENGINE=InnoDB');
     $auth->exec(file_get_contents(__DIR__ . '/../sql/migrations/008_auth_database_pool.sql'));
     $auth->exec(file_get_contents(__DIR__ . '/../sql/migrations/009_admin_console.sql'));
+    db_exec($auth, 'INSERT INTO accounts (name, password_hash, db_name, created_at) VALUES (?, ?, ?, NOW())',
+        ['Migration fixture', 'fixture hash', 'migration_fixture']);
+    $auth->exec(file_get_contents(__DIR__ . '/../sql/migrations/010_account_database_port.sql'));
+    check(db_val($auth, 'SELECT db_port FROM accounts WHERE name = ?', ['Migration fixture']) === null,
+        'Existing database connections must inherit the configured port after migration.');
+    db_exec($auth, 'DELETE FROM accounts WHERE name = ?', ['Migration fixture']);
 
     $template = template_db();
     $template->exec('CREATE TABLE sample (id INT NOT NULL PRIMARY KEY, label VARCHAR(50) NOT NULL)');

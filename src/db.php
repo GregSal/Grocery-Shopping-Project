@@ -2,14 +2,20 @@
 declare(strict_types=1);
 
 /** Open a PDO connection to a database (or to the server if $dbname is null). */
-function db_connect(?string $dbname, ?string $host = null, ?string $user = null, ?string $pass = null): PDO
+function db_connect(?string $dbname, ?string $host = null, ?string $user = null, ?string $pass = null, ?int $port = null): PDO
 {
     $cfg = config();
     $host = $host ?: $cfg['db_host'];
     $user = $user ?: $cfg['db_user'];
     $pass = $pass !== null ? $pass : $cfg['db_pass'];
 
-    $dsn = 'mysql:host=' . $host . ';port=' . $cfg['db_port'] . ';charset=utf8mb4';
+    if ($port !== null && ($port < 1 || $port > 65535)) {
+        throw new DomainException('Invalid database port.');
+    }
+    if ($port !== null && strtolower($host) === 'localhost') {
+        $host = '127.0.0.1';
+    }
+    $dsn = 'mysql:host=' . $host . ';port=' . ($port ?? $cfg['db_port']) . ';charset=utf8mb4';
     if ($dbname !== null) {
         $dsn .= ';dbname=' . $dbname;
     }
@@ -59,10 +65,23 @@ function account_db(): PDO
             $account['db_name'],
             $account['db_host'] ?: null,
             $account['db_user'] ?: null,
-            $account['db_pass']
+            $account['db_pass'],
+            $account['db_port'] === null ? null : (int)$account['db_port']
         );
     }
     return $pdo;
+}
+
+function db_optional_port(mixed $value): ?int
+{
+    if ($value === null || $value === '') {
+        return null;
+    }
+    if ((!is_string($value) && !is_int($value)) || !preg_match('/^[0-9]{1,5}$/D', (string)$value)
+        || (int)$value < 1 || (int)$value > 65535) {
+        throw new DomainException('Database port must be between 1 and 65535.');
+    }
+    return (int)$value;
 }
 
 /** Fetch all rows for a query. */

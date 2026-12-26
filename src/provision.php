@@ -108,7 +108,8 @@ function database_identity(PDO $db): string
 
 function registered_database_connection(array $row): PDO
 {
-    return db_connect($row['db_name'], $row['db_host'], $row['db_user'], $row['db_pass']);
+    return db_connect($row['db_name'], $row['db_host'], $row['db_user'], $row['db_pass'],
+        isset($row['db_port']) ? (int)$row['db_port'] : null);
 }
 
 /** Resolve aliases through the server, so different credentials still identify one database. */
@@ -142,12 +143,12 @@ function database_has_login(array $row): bool
  * reserved database; otherwise it supplies db_name/db_host/db_user/db_pass.
  * Returns the new account id.
  */
-function create_account(string $name, string $password, array $dbOverrides = []): int
+function create_account(string $name, string $password, array $dbOverrides = [], bool $imported = false): int
 {
-    return with_database_lock(static fn(): int => create_account_with_lock($name, $password, $dbOverrides));
+    return with_database_lock(static fn(): int => create_account_with_lock($name, $password, $dbOverrides, $imported));
 }
 
-function create_account_with_lock(string $name, string $password, array $dbOverrides): int
+function create_account_with_lock(string $name, string $password, array $dbOverrides, bool $imported = false): int
 {
     $cfg = config();
     $auth = auth_db();
@@ -194,7 +195,7 @@ function create_account_with_lock(string $name, string $password, array $dbOverr
             db_exec($auth,
                 'UPDATE accounts SET name = ?, password_hash = ?, created_at = NOW() WHERE id = ?',
                 [$name, password_hash($password, PASSWORD_DEFAULT), $reserved['id']]);
-            $target = db_connect($reserved['db_name'], $reserved['db_host'], $reserved['db_user'], $reserved['db_pass']);
+            $target = registered_database_connection($reserved);
             provision_account_db($target);
             $auth->commit();
             return (int)$reserved['id'];
@@ -207,7 +208,7 @@ function create_account_with_lock(string $name, string $password, array $dbOverr
         }
     }
 
-    if ($cfg['provision_mode'] === 'auto') {
+    if ($cfg['provision_mode'] === 'auto' && !$imported) {
         $dbName = $dbOverrides['db_name'] ?? account_db_name($name);
         if (!preg_match('/^[a-z0-9_]+$/', $dbName)) {
             throw new RuntimeException('Invalid database name.');
@@ -220,8 +221,8 @@ function create_account_with_lock(string $name, string $password, array $dbOverr
         }
         $server->exec('CREATE DATABASE `' . $dbName . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
         $target = db_connect($dbName);
-        $host = $user = $pass = null;
-    } elseif ($cfg['provision_mode'] === 'attach') {
+        $host = $user = $pass = $port = null;
+    } elseif ($cfg['provision_mode'] === 'attach' || $imported) {
         $dbName = trim((string)($dbOverrides['db_name'] ?? ''));
         if ($dbName === '') {
             throw new RuntimeException('A pre-created database name is required.');
@@ -232,7 +233,8 @@ function create_account_with_lock(string $name, string $password, array $dbOverr
         $host = $dbOverrides['db_host'] ?? null;
         $user = $dbOverrides['db_user'] ?? null;
         $pass = $dbOverrides['db_pass'];
-        $target = db_connect($dbName, $host, $user, $pass);
+        $port = db_optional_port($dbOverrides['db_port'] ?? null);
+        $target = db_connect($dbName, $host, $user, $pass, $port);
     } else {
         throw new RuntimeException('Invalid database provisioning mode.');
     }
@@ -244,22 +246,32 @@ function create_account_with_lock(string $name, string $password, array $dbOverr
     if (array_filter($related, static fn(array $r): bool => $r['database_state'] !== 'ready')) {
         throw new RuntimeException('This database is unavailable pending administrator recovery.');
     }
+    if ($imported) {
+        $blank = admin_database_empty($target);
+        if ($blank && array_filter($related, 'database_has_login')) {
+            throw new RuntimeException('A database linked to an account cannot be initialized.');
+        }
+        if (!$blank) {
+            require_once __DIR__ . '/account_lib.php';
+            account_verify_household_schema($target);
+        }
+    }
 
     $copying = false;
     try {
-        if ($cfg['provision_mode'] === 'auto' || !$target->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN)) {
+        if ($imported ? $blank : ($cfg['provision_mode'] === 'auto' || !$target->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN))) {
             $copying = true;
             provision_account_db($target);
         }
         db_exec($auth,
-            'INSERT INTO accounts (name, password_hash, db_name, db_host, db_user, db_pass, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, NOW())',
-            [$name, password_hash($password, PASSWORD_DEFAULT), $dbName, $host, $user, $pass]);
+            'INSERT INTO accounts (name, password_hash, db_name, db_host, db_user, db_pass, db_port, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, NOW())',
+            [$name, password_hash($password, PASSWORD_DEFAULT), $dbName, $host, $user, $pass, $port]);
     } catch (Throwable $ex) {
         if ($copying) {
             db_exec($auth, "INSERT INTO accounts
-                (db_name, db_host, db_user, db_pass, database_state, created_at)
-                VALUES (?, ?, ?, ?, 'error', NOW())", [$dbName, $host, $user, $pass]);
+                (db_name, db_host, db_user, db_pass, db_port, database_state, created_at)
+                VALUES (?, ?, ?, ?, ?, 'error', NOW())", [$dbName, $host, $user, $pass, $port]);
         }
         throw $ex;
     }

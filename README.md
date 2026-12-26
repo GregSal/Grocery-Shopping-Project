@@ -71,7 +71,7 @@ Enter database connection details to update them or connect to an existing
 compatible household database. A completely blank database is initialized
 from the template. The stored database password is never displayed; choose
 whether to keep it or replace it, including with an empty password when needed.
-Host and user may inherit configured defaults.
+Host, port and user may inherit configured defaults.
 
 Starting a new household uses an available reserved blank database or creates
 one in `auto` mode. Alternatively, supply a pre-created blank database.
@@ -81,6 +81,27 @@ remains registered for administration. Other accounts sharing it are unaffected.
 A disconnected login can access only Account and logout until it reconnects.
 Existing databases must have a compatible household schema; apply any required
 household migrations before connecting.
+
+### Encrypted connection files
+
+Account can export its current connection; the administrator's Databases page
+can also export a registered, reachable, non-protected connection. Choose a
+nonempty file password and enter it again to download a `.gdb` file. To use it,
+select the file and enter its password during signup or on Account, then submit.
+This shares a connection, not a copy of the household data. A blank database
+is initialized from the template.
+
+The file contains the effective database name, host, port, user and password,
+encrypted using AES-256-GCM and PBKDF2-HMAC-SHA-256 (600,000 iterations).
+PHP's OpenSSL extension is required. The app cannot recover a lost file
+password. Use HTTPS and send the file password separately over a secure channel.
+Use a strong file password; someone with a copied file can try password guesses
+without using the app.
+Anyone with the file and its password can extract and use the database
+credentials. Inherited credentials may grant access to authentication,
+template, or other databases; share files only with trusted recipients.
+Hosts such as `localhost` or `127.0.0.1` refer to the importing server and may
+not identify the original server from another installation.
 
 ## Independent administration
 
@@ -93,6 +114,12 @@ Before deploying to an existing installation, apply
 `sql/migrations/009_admin_console.sql` to **only the auth database**, after
 migration 008. Fresh installations use the updated auth schema. No template
 or household schema migration is required for administration.
+For encrypted connection files and per-database ports, back up the auth
+database and apply `sql/migrations/010_account_database_port.sql` after 009
+to **only the auth database** before deploying this version. Existing rows
+inherit the configured port. No household or template migration is needed.
+Before reverting to older code, back up and review connections using nondefault
+ports: older code ignores the per-database port.
 
 In private `config.local.php`, set `admin_username` and
 `admin_password_hash`. Administration is disabled until both are configured.
@@ -118,7 +145,7 @@ The **household administration** tabs provide:
   records), identify unlinked databases, and count distinct, reachable,
   verified blank databases ready for signup. Unknown server/hosting databases
   are not discovered. Register new, already-created blank databases using their
-  credentials; host/user can inherit defaults, but the password must be entered
+  credentials; host/user/port can inherit defaults, but the password must be entered
   explicitly, even when empty. Stored passwords are never displayed.
 - **Reset**: type the database name to permanently remove its contents while
   leaving the database itself intact. Linked databases, auth, template and
@@ -161,6 +188,7 @@ GROCERY_TEST_ALLOW_WRITES=1 /opt/lampp/bin/php tests/account-management.test.php
 GROCERY_TEST_ALLOW_WRITES=1 /opt/lampp/bin/php tests/admin-console.test.php
 GROCERY_TEST_ALLOW_WRITES=1 /opt/lampp/bin/php tests/admin-http.test.php
 /opt/lampp/bin/php tests/admin-reset-failure.test.php
+/opt/lampp/bin/php tests/connection-file.test.php
 ```
 
 ## Local development (LAMPP)
@@ -311,7 +339,8 @@ apache/            local Apache alias snippet
    The `db_*` settings connect to the auth database and are also the default
    for account databases. The `template_db_*` settings connect to the
    template database; omit any of them to use the corresponding `db_*`
-   value. The configured `db_port` (3306 by default) applies to all databases.
+   value. The configured `db_port` (3306 by default) applies to auth, template
+   and household connections unless a household specifies its own port.
    Keep this file private and outside the public document root.
 
    **Set up the independent admin login:**
@@ -326,8 +355,9 @@ apache/            local Apache alias snippet
      the hash in single quotes. Never put the plaintext password in configuration
      or commit the server's `config.local.php`.
    - For an existing auth database, apply
-     `sql/migrations/009_admin_console.sql` after migration 008, against **only
-     the auth database**, using phpMyAdmin or the mysql CLI. Newly created auth
+     `sql/migrations/009_admin_console.sql` after migration 008, followed by
+     `sql/migrations/010_account_database_port.sql`, against **only the auth
+     database**, using phpMyAdmin or the mysql CLI. Newly created auth
      databases loaded from the current `sql/auth_schema.sql` already include
      these changes; do not apply those migrations again.
    - Enable HTTPS for the domain and open
@@ -350,7 +380,7 @@ apache/            local Apache alias snippet
    ```
 
    Replace `DATABASE_NAME` with the created database name. NULL connection
-   fields use the configured `db_host`, `db_user`, and `db_pass`; set them
+   fields use the configured `db_host`, `db_port`, `db_user`, and `db_pass`; set them
    explicitly when the database has different connection details. Keep these
    records and credentials private.    A row is available only if both `name`
    and `password_hash` are NULL, `database_state` is `ready`, and no other

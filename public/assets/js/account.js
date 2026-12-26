@@ -34,6 +34,12 @@ document.addEventListener('DOMContentLoaded', function () {
     var input = label.querySelector('input');
     input.required = false;
     label.style.display = 'none';
+    form.addEventListener('formdata', function () {
+      input.value = '';
+      form.querySelectorAll('input[name="file_password"], input[name="file_password_confirm"]').forEach(function (field) {
+        field.value = '';
+      });
+    });
     form.addEventListener('submit', function (event) {
       if (confirmed) {
         confirmed = false;
