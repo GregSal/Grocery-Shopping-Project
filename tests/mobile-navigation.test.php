@@ -49,6 +49,11 @@ check_navigation($xpath->query('//details[contains(@class, "mobile-menu")]/nav/a
     'The current mobile page must be identified.');
 check_navigation($xpath->query('//details[contains(@class, "mobile-menu")]/nav/a[@href="/grocery-test/?p=logout"]')->length === 1,
     'The mobile menu must include logout.');
+check_navigation($xpath->query('//header/div[contains(@class, "account")]/a[@href="/grocery-test/?p=account"]')->length === 1
+    && $xpath->query('//details[contains(@class, "mobile-menu")]/nav/a[@href="/grocery-test/?p=account"]')->length === 1,
+    'Desktop and mobile navigation must include the account page.');
+check_navigation(trim($xpath->query('//header/div[contains(@class, "account")]//*[@class="account-name"]')->item(0)->textContent) === $testAccount['name'],
+    'The account-name element must contain only the signed-in name for development browser sign-in.');
 
 $testAccount = null;
 $xpath = header_xpath();

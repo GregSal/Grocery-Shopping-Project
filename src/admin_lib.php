@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/database_objects.php';
+
 function admin_text(array $input, string $key): string
 {
     $value = $input[$key] ?? '';
@@ -45,32 +47,10 @@ function admin_database_target(int $id, bool $allowMaintenance = false): PDO
     return $target;
 }
 
-/** Names come from server metadata, never from a posted SQL identifier. */
-function admin_quote_identifier(string $name): string
-{
-    return '`' . str_replace('`', '``', $name) . '`';
-}
-
-function admin_database_objects(PDO $db): array
-{
-    return [
-        'tables' => $db->query('SHOW FULL TABLES')->fetchAll(PDO::FETCH_NUM),
-        'routines' => db_all($db, 'SELECT ROUTINE_NAME, ROUTINE_TYPE FROM information_schema.ROUTINES
-            WHERE ROUTINE_SCHEMA = DATABASE()'),
-        'events' => db_all($db, 'SELECT EVENT_NAME FROM information_schema.EVENTS
-            WHERE EVENT_SCHEMA = DATABASE()'),
-    ];
-}
-
-function admin_database_empty(PDO $db): bool
-{
-    return !array_filter(admin_database_objects($db));
-}
-
 function admin_database_inventory(): array
 {
     $groups = [];
-    foreach (db_all(auth_db(), 'SELECT * FROM accounts ORDER BY id') as $row) {
+    foreach (db_all(auth_db(), "SELECT * FROM accounts WHERE db_name <> '' ORDER BY id") as $row) {
         $key = strtolower($row['db_host'] ?: config()['db_host']) . '/' . $row['db_name'];
         $status = 'Unreachable';
         $blank = false;
@@ -148,6 +128,23 @@ function admin_confirm(string $expected, string $confirmation): void
     }
 }
 
+function admin_reset_account_password(int $id, string $confirmation, string $password, string $passwordConfirm): void
+{
+    with_database_lock(static function () use ($id, $confirmation, $password, $passwordConfirm): void {
+        $account = admin_registry_row($id);
+        if ($account['name'] === null || $account['password_hash'] === null) {
+            throw new DomainException('Choose an active account to reset its password.');
+        }
+        admin_confirm($account['name'], $confirmation);
+        if ($password === '' || $password !== $passwordConfirm) {
+            throw new DomainException('Enter a nonempty new password and matching confirmation.');
+        }
+        db_exec(auth_db(), 'UPDATE accounts SET password_hash = ? WHERE id = ?', [
+            account_password_hash($password), $id,
+        ]);
+    });
+}
+
 /** Caller holds the lifecycle lock; DDL cannot be rolled back across databases. */
 function admin_clear_database(int $id): void
 {
@@ -215,6 +212,10 @@ function admin_delete_account(int $id, string $confirmation): bool
             throw new DomainException('Choose a named account to delete.');
         }
         admin_confirm($account['name'], $confirmation);
+        if ($account['db_name'] === '') {
+            db_exec(auth_db(), 'DELETE FROM accounts WHERE id = ?', [$id]);
+            return false;
+        }
         $target = admin_database_target($id);
         $related = registered_database_rows($target);
         $others = array_filter($related, static fn(array $r): bool => (int)$r['id'] !== $id && database_has_login($r));

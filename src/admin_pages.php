@@ -13,10 +13,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($page === 'databases' && $action === 'reset') {
         admin_reset_database(admin_id($_POST['id'] ?? null), admin_text($_POST, 'confirmation'));
         flash('ok', 'Database cleared and verified blank. It is ready for reuse.');
+    } elseif ($page === 'accounts' && $action === 'reset-password') {
+        admin_reset_account_password(
+            admin_id($_POST['id'] ?? null),
+            admin_text($_POST, 'confirmation'),
+            admin_text($_POST, 'new_password'),
+            admin_text($_POST, 'password_confirm')
+        );
+        flash('ok', 'Account password reset. Existing signed-in sessions remain active.');
     } elseif ($page === 'accounts' && $action === 'delete-account') {
         $cleared = admin_delete_account(admin_id($_POST['id'] ?? null), admin_text($_POST, 'confirmation'));
         flash('ok', $cleared ? 'Account deleted and its database cleared for reuse.'
-            : 'Login deleted. Other accounts still use the database; household data was preserved.');
+            : 'Login deleted. Any household data was preserved.');
     } elseif ($page === 'shopping-lists' && in_array($action, ['preview', 'delete-lists'], true)) {
         $databaseId = admin_id($_POST['database'] ?? null);
         $selected = admin_list_ids($_POST['lists'] ?? null);
@@ -38,19 +46,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 if ($page === 'accounts') {
-    $accounts = db_all(auth_db(), 'SELECT id, name, db_name, db_host, created_at FROM accounts
+    $accounts = db_all(auth_db(), 'SELECT id, name, db_name, db_host, created_at, password_hash IS NOT NULL AS has_password FROM accounts
         WHERE name IS NOT NULL OR password_hash IS NOT NULL ORDER BY name, id');
     page_header('Accounts', 'accounts');
     ?>
+<p>Reset a forgotten account password without changing its household data. Existing signed-in sessions remain active.</p>
 <p>Deleting one shared login preserves household data. Deleting the final login clears its database.
 Back up household data first. This cannot be undone.</p>
 <table class="grid mobile-card-table">
-<tr class="mobile-card-head"><th>Account</th><th>Database</th><th>Created</th><th>Delete</th></tr>
+<tr class="mobile-card-head"><th>Account</th><th>Database</th><th>Created</th><th>Password</th><th>Delete</th></tr>
 <?php foreach ($accounts as $account): ?>
 <tr>
 <td data-label="Account"><?= e($account['name'] ?? '(incomplete account)') ?></td>
-<td data-label="Database"><?= e($account['db_name']) ?> @ <?= e($account['db_host'] ?: config()['db_host']) ?></td>
+<td data-label="Database"><?= $account['db_name'] === '' ? 'Disconnected' : e($account['db_name'] . ' @ ' . ($account['db_host'] ?: config()['db_host'])) ?></td>
 <td data-label="Created"><?= e($account['created_at']) ?></td>
+<td data-label="Password">
+<?php if ($account['name'] !== null && $account['has_password']): ?>
+<details>
+<summary>Reset password</summary>
+<form method="post">
+<?= csrf_field() ?><input type="hidden" name="action" value="reset-password"><input type="hidden" name="id" value="<?= (int)$account['id'] ?>">
+<label>Type account name: <?= e($account['name']) ?><input name="confirmation" required autocomplete="off"></label>
+<label>New password<input type="password" name="new_password" required autocomplete="new-password"></label>
+<label>New password (again)<input type="password" name="password_confirm" required autocomplete="new-password"></label>
+<p><button>Reset password</button></p>
+</form>
+</details>
+<?php else: ?>Incomplete login<?php endif; ?>
+</td>
 <td data-label="Delete">
 <?php if ($account['name'] !== null): ?>
 <form method="post">
@@ -61,7 +84,7 @@ Back up household data first. This cannot be undone.</p>
 <?php else: ?>Incomplete login blocks reset; repair its registry record before deleting.<?php endif; ?>
 </td></tr>
 <?php endforeach; ?>
-<?php if (!$accounts): ?><tr><td colspan="4">No accounts.</td></tr><?php endif; ?>
+<?php if (!$accounts): ?><tr><td colspan="5">No accounts.</td></tr><?php endif; ?>
 </table>
     <?php
 } elseif ($page === 'databases') {

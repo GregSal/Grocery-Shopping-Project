@@ -136,7 +136,7 @@ try {
         create_account('Failed household', 'failed password');
         throw new RuntimeException('A nonempty reserved database must not be overwritten.');
     } catch (RuntimeException $ex) {
-        check($ex->getMessage() === 'Target database is not empty.', 'Expected the nonempty database error.');
+        check(str_contains($ex->getMessage(), 'No reserved databases'), 'Nonempty registered databases must be skipped.');
     }
     check(db_val($auth, 'SELECT name FROM accounts WHERE db_name = ?', [$brokenDb]) === null,
         'A failed provisioning attempt must leave the pool row unassigned.');

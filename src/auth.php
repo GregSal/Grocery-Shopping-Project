@@ -1,6 +1,21 @@
 <?php
 declare(strict_types=1);
 
+function account_password_hash(string $password): string
+{
+    // Prehash before bcrypt so passwords longer than 72 bytes remain distinct.
+    return '$grocery-sha256$' . password_hash(base64_encode(hash('sha256', $password, true)), PASSWORD_DEFAULT);
+}
+
+function account_password_verify(string $password, string $hash): bool
+{
+    $prefix = '$grocery-sha256$';
+    if (str_starts_with($hash, $prefix)) {
+        return password_verify(base64_encode(hash('sha256', $password, true)), substr($hash, strlen($prefix)));
+    }
+    return password_verify($password, $hash);
+}
+
 function session_boot(): void
 {
     if (session_status() === PHP_SESSION_ACTIVE) {
@@ -45,7 +60,7 @@ function require_login(): array
 function login(string $name, string $password): bool
 {
     $account = db_row(auth_db(), 'SELECT * FROM accounts WHERE name = ?', [$name]);
-    if ($account === null || $account['password_hash'] === null || !password_verify($password, $account['password_hash'])) {
+    if ($account === null || $account['password_hash'] === null || !account_password_verify($password, $account['password_hash'])) {
         return false;
     }
     session_regenerate_id(true);

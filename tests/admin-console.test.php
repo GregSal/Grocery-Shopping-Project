@@ -128,6 +128,21 @@ try {
     rejects(static fn() => admin_delete_account($accountId, 'wrong confirmation'), 'Confirmation');
     $sharedId = create_account('Shared fixture', 'fixture-shared-password',
         ['db_name' => $pool, 'db_pass' => $config['db_pass']]);
+    $originalHash = db_val($auth, 'SELECT password_hash FROM accounts WHERE id = ?', [$sharedId]);
+    rejects(static fn() => admin_reset_account_password($sharedId, 'wrong', 'new', 'new'), 'Confirmation');
+    rejects(static fn() => admin_reset_account_password($sharedId, 'Shared fixture', '', ''), 'nonempty');
+    rejects(static fn() => admin_reset_account_password($sharedId, 'Shared fixture', 'new', 'other'), 'matching');
+    $reservationId = (int)db_val($auth, 'SELECT id FROM accounts WHERE name IS NULL AND password_hash IS NULL LIMIT 1');
+    rejects(static fn() => admin_reset_account_password($reservationId, '', 'new', 'new'), 'active account');
+    check(db_val($auth, 'SELECT password_hash FROM accounts WHERE id = ?', [$sharedId]) === $originalHash,
+        'Rejected resets must not change the password.');
+    $replacementPassword = str_repeat('a', 80) . 'b';
+    admin_reset_account_password($sharedId, 'Shared fixture', $replacementPassword, $replacementPassword);
+    check(account_password_verify($replacementPassword, db_val($auth, 'SELECT password_hash FROM accounts WHERE id = ?', [$sharedId]))
+        && !account_password_verify(str_repeat('a', 80) . 'c', db_val($auth, 'SELECT password_hash FROM accounts WHERE id = ?', [$sharedId]))
+        && account_password_verify('fixture-account-password', db_val($auth, 'SELECT password_hash FROM accounts WHERE id = ?', [$accountId]))
+        && (int)$target->query('SELECT COUNT(*) FROM items')->fetchColumn() === 1,
+        'Reset must preserve the full password, other accounts, and shared household data.');
     check(!admin_delete_account($sharedId, 'Shared fixture'), 'Shared deletion must remove only one login.');
     check((int)$target->query('SELECT COUNT(*) FROM items')->fetchColumn() === 1, 'Shared data must survive login deletion.');
     check(db_row($auth, 'SELECT id FROM accounts WHERE id = ?', [$sharedId]) === null, 'Deleted login must be gone.');

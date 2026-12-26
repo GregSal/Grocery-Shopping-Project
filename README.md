@@ -59,6 +59,29 @@ on narrow screens; recipe and store-placement sorting remains available.
 Several people can share one login. Separate logins may also deliberately
 share a household database; otherwise their data is independent.
 
+### Account settings
+
+Open the account name in the header (or the mobile Menu) to change the login
+name or password and manage the household database. Enter the current account
+password to open Account and again for each change. Leaving the Account page
+locks it again. New account passwords on this page must be nonempty;
+signup retains its eight-character minimum.
+
+Enter database connection details to update them or connect to an existing
+compatible household database. A completely blank database is initialized
+from the template. The stored database password is never displayed; choose
+whether to keep it or replace it, including with an empty password when needed.
+Host and user may inherit configured defaults.
+
+Starting a new household uses an available reserved blank database or creates
+one in `auto` mode. Alternatively, supply a pre-created blank database.
+Hosted `attach` mode cannot create provider databases. Switching or
+disconnecting does not copy or delete the previous data; an unlinked database
+remains registered for administration. Other accounts sharing it are unaffected.
+A disconnected login can access only Account and logout until it reconnects.
+Existing databases must have a compatible household schema; apply any required
+household migrations before connecting.
+
 ## Independent administration
 
 Open `<base_url>/admin.php` directly (locally,
@@ -104,10 +127,12 @@ The **household administration** tabs provide:
   Database DDL cannot be rolled back. A failed clear can leave a partially empty
   database, and a failed final-account deletion can remove the login before
   clearing finishes. Inspect both tabs before retrying.
-- **Accounts**: type the account name to delete that login. Other logins sharing
-  its database retain their data; deleting the last login clears the database
-  and reserves it for reuse. Deleted account IDs are not recycled, so old
-  sessions cannot become a newly provisioned household.
+- **Accounts**: reset a forgotten household password by confirming the account
+  name and entering a nonempty new password twice. Existing signed-in sessions
+  remain active. Or type the account name to delete that login. Other logins
+  sharing its database retain their data; deleting the last login clears the
+  database and reserves it for reuse. Deleted account IDs are not recycled, so
+  old sessions cannot become a newly provisioned household.
 - **Shopping lists**: select a registered household database, then select
   individual completed (`done`) lists. Review their names, creation dates and
   statuses, and type the database name to confirm deletion. Their lines are
@@ -132,6 +157,7 @@ Administration integration tests use uniquely named disposable local databases:
 
 ```bash
 GROCERY_TEST_ALLOW_WRITES=1 /opt/lampp/bin/php tests/account-provisioning.test.php
+GROCERY_TEST_ALLOW_WRITES=1 /opt/lampp/bin/php tests/account-management.test.php
 GROCERY_TEST_ALLOW_WRITES=1 /opt/lampp/bin/php tests/admin-console.test.php
 GROCERY_TEST_ALLOW_WRITES=1 /opt/lampp/bin/php tests/admin-http.test.php
 /opt/lampp/bin/php tests/admin-reset-failure.test.php

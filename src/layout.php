@@ -37,7 +37,7 @@ function page_header(string $title, string $active = ''): void
     <?php endforeach; ?>
   </nav>
   <div class="account">
-    <span class="account-name"><?= e($account['name']) ?></span>
+    <a href="<?= e(url('account')) ?>" <?= $active === 'account' ? 'aria-current="page"' : '' ?>>Account: <span class="account-name"><?= e($account['name']) ?></span></a>
     <a href="<?= e(url('logout')) ?>">Log out</a>
   </div>
   <details class="mobile-menu">
@@ -47,6 +47,7 @@ function page_header(string $title, string $active = ''): void
         <a href="<?= e(url($page)) ?>" class="<?= $page === $active ? 'active' : '' ?>"
            <?= $page === $active ? 'aria-current="page"' : '' ?>><?= e($label) ?></a>
       <?php endforeach; ?>
+      <a href="<?= e(url('account')) ?>" <?= $active === 'account' ? 'aria-current="page"' : '' ?>>Account: <?= e($account['name']) ?></a>
       <a href="<?= e(url('logout')) ?>">Log out</a>
     </nav>
   </details>

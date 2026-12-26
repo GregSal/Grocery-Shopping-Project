@@ -198,6 +198,130 @@ PHP;
     check_http($response['location'] === '/admin.php?p=login', 'Household identity must not grant admin access.');
     $account = db_row(auth_db(), 'SELECT * FROM accounts WHERE name = ?', ['HTTP household']);
     check_http($account !== null, 'Fixture signup must create an account.');
+    $adminAccounts = $request('/admin.php?p=accounts', $adminCookies);
+    check_http(str_contains($adminAccounts['body'], 'Reset password'), 'The Accounts page must offer password reset.');
+    $resetInput = [
+        'csrf' => $token($adminAccounts), 'action' => 'reset-password', 'id' => $account['id'],
+        'confirmation' => 'HTTP household', 'new_password' => 'new-test-password', 'password_confirm' => 'new-test-password',
+    ];
+    $bad = $request('/admin.php?p=accounts', $adminCookies, array_replace($resetInput, ['csrf' => 'wrong']));
+    check_http($bad['status'] === 400 && password_verify('fixture-household-password', db_val(auth_db(), 'SELECT password_hash FROM accounts WHERE id = ?', [$account['id']])),
+        'Password reset must reject invalid CSRF.');
+    $anonymousAdmin = [];
+    $adminLogin = $request('/admin.php?p=login', $anonymousAdmin);
+    $bad = $request('/admin.php?p=accounts', $anonymousAdmin, array_replace($resetInput, ['csrf' => $token($adminLogin)]));
+    check_http($bad['location'] === '/admin.php?p=login', 'Password reset must require administrator authentication.');
+    $bad = $request('/admin.php?p=accounts', $adminCookies, array_replace($resetInput, ['password_confirm' => 'wrong']));
+    check_http($bad['status'] === 302 && password_verify('fixture-household-password', db_val(auth_db(), 'SELECT password_hash FROM accounts WHERE id = ?', [$account['id']])),
+        'Mismatched passwords must not alter the account.');
+    $response = $request('/admin.php?p=accounts', $adminCookies, $resetInput);
+    check_http($response['status'] === 302, 'Password reset must use POST/redirect/get.');
+    $existingSession = $request('/index.php?p=items', $householdCookies);
+    check_http($existingSession['status'] === 200, 'A reset must not terminate existing signed-in sessions.');
+    $adminAccounts = $request('/admin.php?p=accounts', $adminCookies);
+    check_http(!str_contains($adminAccounts['body'], 'new-test-password'), 'Reset passwords must never be rendered.');
+    $testCookies = [];
+    $testLogin = $request('/index.php?p=login', $testCookies);
+    $bad = $request('/index.php?p=login', $testCookies, [
+        'csrf' => $token($testLogin), 'name' => 'HTTP household', 'password' => 'fixture-household-password',
+    ]);
+    check_http(str_contains($bad['body'], 'Wrong account name or password.'), 'The old password must stop working.');
+    $testLogin = $request('/index.php?p=login', $testCookies);
+    $response = $request('/index.php?p=login', $testCookies, [
+        'csrf' => $token($testLogin), 'name' => 'HTTP household', 'password' => 'new-test-password',
+    ]);
+    check_http($response['location'] === '/?p=home', 'The reset password must work with login.');
+    $response = $request('/admin.php?p=accounts', $adminCookies, array_replace($resetInput, [
+        'new_password' => 'fixture-household-password', 'password_confirm' => 'fixture-household-password',
+    ]));
+    check_http($response['status'] === 302, 'The fixture password must be restored.');
+    $accountPage = $request('/index.php?p=account', $householdCookies);
+    check_http($accountPage['status'] === 200 && str_contains($accountPage['body'], 'data-account-unlock')
+        && !str_contains($accountPage['body'], 'Database connection'),
+        'Account settings must be hidden until the current password is verified.');
+    $accountCsrf = $token($accountPage);
+    $response = $request('/index.php?p=account', $householdCookies, [
+        'csrf' => $accountCsrf, 'action' => 'name', 'current_password' => 'fixture-household-password', 'name' => 'Unexpected rename',
+    ]);
+    check_http(str_contains($response['body'], 'Enter your current account password to open Account.')
+        && db_val(auth_db(), 'SELECT name FROM accounts WHERE id = ?', [$account['id']]) === 'HTTP household',
+        'Account changes must not bypass the access prompt.');
+    $response = $request('/index.php?p=account', $householdCookies, [
+        'csrf' => 'wrong', 'action' => 'unlock', 'current_password' => 'fixture-household-password',
+    ]);
+    check_http($response['status'] === 400, 'Unlock must verify CSRF.');
+    $response = $request('/index.php?p=account', $householdCookies, [
+        'csrf' => $accountCsrf, 'action' => 'unlock', 'current_password' => 'incorrect',
+    ]);
+    check_http(str_contains($response['body'], 'Current account password is incorrect.')
+        && !str_contains($response['body'], 'Database connection'), 'Wrong passwords must not unlock Account.');
+    $response = $request('/index.php?p=account', $householdCookies, [
+        'csrf' => $accountCsrf, 'action' => 'unlock', 'current_password' => 'fixture-household-password',
+    ]);
+    check_http($response['status'] === 302 && $response['location'] === '/?p=account', 'Unlock must redirect to Account.');
+    $accountPage = $request('/index.php?p=account', $householdCookies);
+    check_http($accountPage['status'] === 200 && str_contains($accountPage['body'], 'Database connection')
+        && !str_contains($accountPage['body'], 'fixture-household-password'), 'Account page must not display passwords.');
+    $response = $request('/index.php?p=account', $householdCookies, [
+        'csrf' => $token($accountPage), 'action' => 'password', 'current_password' => 'incorrect',
+        'new_password' => 'x', 'password_confirm' => 'x',
+    ]);
+    check_http(str_contains($response['body'], 'Current account password is incorrect.'),
+        'An unlocked page must still verify the password on every change.');
+    $response = $request('/index.php?p=account', $householdCookies, [
+        'csrf' => $token($accountPage), 'action' => 'password', 'current_password' => 'fixture-household-password',
+        'new_password' => 'x', 'password_confirm' => 'x',
+    ]);
+    check_http($response['status'] === 302, 'Changing to a nonempty short password must succeed.');
+    $loginCookies = [];
+    $loginPage = $request('/index.php?p=login', $loginCookies);
+    $response = $request('/index.php?p=login', $loginCookies, [
+        'csrf' => $token($loginPage), 'name' => 'HTTP household', 'password' => 'x',
+    ]);
+    check_http($response['location'] === '/?p=home', 'A changed password must work with login.');
+    $accountPage = $request('/index.php?p=account', $householdCookies);
+    $response = $request('/index.php?p=account', $householdCookies, [
+        'csrf' => $token($accountPage), 'action' => 'password', 'current_password' => 'x',
+        'new_password' => 'fixture-household-password', 'password_confirm' => 'fixture-household-password',
+    ]);
+    check_http($response['status'] === 302, 'The changed password must authorize subsequent changes.');
+    $oldHouseholdCookies = $householdCookies;
+    $accountPage = $request('/index.php?p=account', $householdCookies);
+    $csrf = $token($accountPage);
+    $bad = $request('/index.php?p=account', $householdCookies, [
+        'csrf' => 'wrong', 'action' => 'disconnect', 'current_password' => 'fixture-household-password',
+        'confirm_database' => 'yes',
+    ]);
+    check_http($bad['status'] === 400 && db_val(auth_db(), 'SELECT db_name FROM accounts WHERE id = ?', [$account['id']]) === $prefix . 'pool',
+        'Account changes must reject invalid CSRF.');
+    $response = $request('/index.php?p=account', $householdCookies, [
+        'csrf' => $csrf, 'action' => 'disconnect', 'current_password' => 'fixture-household-password',
+        'confirm_database' => 'yes',
+    ]);
+    check_http($response['status'] === 302 && $response['location'] === '/?p=account', 'Disconnect must redirect to Account.');
+    $response = $request('/index.php?p=items', $householdCookies);
+    check_http($response['status'] === 302 && $response['location'] === '/?p=account',
+        'Disconnected accounts must be redirected before accessing household data.');
+    $accountPage = $request('/index.php?p=account', $householdCookies);
+    check_http($accountPage['status'] === 200 && str_contains($accountPage['body'], 'data-account-unlock')
+        && !str_contains($accountPage['body'], 'No household database is connected.'),
+        'Leaving Account must lock it, including for disconnected users.');
+    $response = $request('/index.php?p=account', $householdCookies, [
+        'csrf' => $token($accountPage), 'action' => 'unlock', 'current_password' => 'fixture-household-password',
+    ]);
+    check_http($response['status'] === 302, 'Disconnected users must be able to unlock Account.');
+    $accountPage = $request('/index.php?p=account', $householdCookies);
+    check_http(str_contains($accountPage['body'], 'No household database is connected.'),
+        'Unlocked disconnected users must be able to access Account.');
+    $response = $request('/index.php?p=account', $householdCookies, [
+        'csrf' => $token($accountPage), 'action' => 'connect', 'current_password' => 'fixture-household-password',
+        'confirm_database' => 'yes', 'db_name' => $prefix . 'pool', 'db_host' => '', 'db_user' => '',
+        'password_choice' => 'replace', 'db_pass' => $config['db_pass'],
+    ]);
+    check_http($response['status'] === 302 && db_val(auth_db(), 'SELECT db_name FROM accounts WHERE id = ?', [$account['id']]) === $prefix . 'pool',
+        'A disconnected user must be able to reconnect.');
+    $response = $request('/index.php?p=items', $householdCookies);
+    check_http($response['status'] === 200, 'Household routes must work after reconnecting.');
     $target = db_connect($prefix . 'pool');
     $target->exec("INSERT INTO shopping_lists (id,name,status,created_at) VALUES
         (1,'Old HTTP list','done','2020-01-01'), (2,'Active HTTP list','building',NOW())");

@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/database_objects.php';
+
 /**
  * Account database provisioning: copy the template database's schema and
  * seed rows into a new per-account database.
@@ -26,6 +28,9 @@ function provision_account_db(PDO $target, ?PDO $template = null): void
         if (strcasecmp($row[1], 'BASE TABLE') === 0) {
             $tables[] = $row[0];
         }
+    }
+    if (!$tables) {
+        throw new RuntimeException('Template database has no tables.');
     }
 
     $existing = $target->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
@@ -164,13 +169,14 @@ function create_account_with_lock(string $name, string $password, array $dbOverr
                 $connection = registered_database_connection($candidate);
                 $related = registered_database_rows($connection);
                 $protected = database_protected($connection);
+                $blank = admin_database_empty($connection);
             } catch (PDOException $ex) {
                 error_log('Reserved database inspection failed for registry ID ' . (int)$candidate['id']
                     . ' (SQLSTATE ' . $ex->getCode() . ').');
                 db_exec($auth, "UPDATE accounts SET database_state = 'error' WHERE id = ?", [$candidate['id']]);
                 continue;
             }
-            if ($protected || array_filter($related, 'database_has_login')
+            if ($protected || !$blank || array_filter($related, 'database_has_login')
                 || array_filter($related, static fn(array $r): bool => $r['database_state'] !== 'ready')) {
                 continue;
             }

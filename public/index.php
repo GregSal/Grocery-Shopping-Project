@@ -20,6 +20,7 @@ $pages = [
     'login'         => ['login.php', false],
     'logout'        => ['logout.php', false],
     'signup'        => ['signup.php', false],
+    'account'       => ['account.php', true],
     'menu'          => ['menu.php', true],
     'list'          => ['list.php', true],
     'shop'          => ['shop.php', true],
@@ -34,6 +35,9 @@ $pages = [
 ];
 
 $page = $_GET['p'] ?? 'home';
+if ($page !== 'account') {
+    unset($_SESSION['account_access']);
+}
 if (!isset($pages[$page])) {
     http_response_code(404);
     $page = 'home';
@@ -44,7 +48,11 @@ if (!isset($pages[$page])) {
 
 [$file, $needsLogin] = $pages[$page];
 if ($needsLogin) {
-    require_login();
+    $account = require_login();
+    if ($page !== 'account' && $account['db_name'] === '') {
+        flash('error', 'Connect a household database before using the app.');
+        redirect('account');
+    }
 }
 
 require __DIR__ . '/../src/pages/' . $file;
