@@ -133,6 +133,23 @@ printf '%s' "$ADMIN_PASSWORD" | /opt/lampp/bin/php -r \
 unset ADMIN_PASSWORD
 ```
 
+On IONOS, the unversioned `php` command may not be the PHP CLI and can reject
+`-r`. Use a PHP 8.1+ CLI executable instead. For example, on contracts purchased
+before July 21, 2026:
+
+```bash
+/usr/bin/php8.4-cli -v
+read -r -s -p 'New admin password: ' ADMIN_PASSWORD; printf '\n'
+printf '%s' "$ADMIN_PASSWORD" | /usr/bin/php8.4-cli -r \
+  'echo password_hash(stream_get_contents(STDIN), PASSWORD_DEFAULT), PHP_EOL;'
+unset ADMIN_PASSWORD
+```
+
+The version output should identify `(cli)`. For newer contracts, the equivalent
+path is `/usr/bin/php8.4`; select another installed PHP 8.1+ CLI version if
+necessary. See [IONOS PHP CLI paths](https://www.ionos.com/help/hosting/using-php-for-web-projects/executing-php-files-via-the-command-line-php-cli/)
+for the paths for your contract.
+
 Copy the generated hash, not the plaintext password, into the configuration.
 Use HTTPS in production and keep configuration outside the document root.
 Changing the admin username or hash invalidates existing admin sessions.
