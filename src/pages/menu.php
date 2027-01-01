@@ -9,6 +9,7 @@ $templateMode = isset($GLOBALS['template_editor_db']);
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_verify();
     $action = $_POST['action'] ?? '';
+    $reviewPostParams = array_intersect_key($_POST, array_flip(['review_start', 'review_end']));
 
     if ($action === 'settings') {
         $enabledIds = array_map('intval', (array)($_POST['meal_times'] ?? []));
@@ -25,7 +26,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect('menu', [
             'week' => (int)($_POST['week'] ?? 1),
             'weeks' => (array)($_POST['weeks'] ?? []),
-        ]);
+        ] + $reviewPostParams);
     }
 
     if ($action === 'save_weeks') {
@@ -74,7 +75,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
         flash('ok', 'Weeks ' . implode(', ', $weeks) . ' saved.');
-        redirect('menu', ['week' => $weeks[0], 'weeks' => $weeks]);
+        redirect('menu', ['week' => $weeks[0], 'weeks' => $weeks] + $reviewPostParams);
     }
 
     if ($action === 'toggle_skip') {
@@ -95,7 +96,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect('menu', [
             'week' => (int)($_POST['week'] ?? 1),
             'weeks' => (array)($_POST['weeks'] ?? []),
-        ]);
+        ] + $reviewPostParams);
     }
 }
 
@@ -187,6 +188,23 @@ $allLeftoverRecipes = array_values(array_filter(
 $anchorRaw = db_val($db, "SELECT setting_value FROM settings WHERE setting_key = 'rotation_anchor_date'");
 $today = new DateTimeImmutable('today');
 $currentWeek = rotation_week_for($db, $today);
+$reviewLastDay = menu_rotation_end($today, $currentWeek);
+$reviewRange = menu_review_range($_GET['review_start'] ?? null, $_GET['review_end'] ?? null, $today, $reviewLastDay);
+$reviewRangeError = (isset($_GET['review_start']) || isset($_GET['review_end'])) && $reviewRange === null;
+if (!$templateMode && $reviewRange !== null && (int)($_SESSION['account_id'] ?? 0) > 0) {
+    $_SESSION['menu_review_range'] = [
+        'account_id' => (int)$_SESSION['account_id'],
+        'start' => $reviewRange[0]->format('Y-m-d'),
+        'end' => $reviewRange[1]->format('Y-m-d'),
+    ];
+}
+[$reviewStart, $reviewEnd] = $reviewRange ?? ($templateMode
+    ? [$today, min($today->modify('+6 days'), $reviewLastDay)]
+    : menu_review_default_range($today, $reviewLastDay));
+$reviewParams = $reviewRange === null && $templateMode ? [] : [
+    'review_start' => $reviewStart->format('Y-m-d'),
+    'review_end' => $reviewEnd->format('Y-m-d'),
+];
 $week = (int)($_GET['week'] ?? $currentWeek);
 $week = max(1, min(ROTATION_WEEKS, $week));
 $selectedWeeks = $readFilterIds('weeks', array_map(
@@ -206,6 +224,7 @@ $menuFilterParams = array_filter([
 if ($showInactive) {
   $menuFilterParams['show_inactive'] = '1';
 }
+$menuFilterParams += $reviewParams;
 
 $slots = [];
 foreach (db_all($db, 'SELECT * FROM menu_slots WHERE week_no BETWEEN 1 AND ?', [ROTATION_WEEKS]) as $s) {
@@ -219,8 +238,8 @@ foreach (db_all($db, 'SELECT * FROM menu_leftovers WHERE week_no BETWEEN 1 AND ?
 
 $dayNames = [1 => 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
-// "This week" strip: today + 6 days with skip toggles.
-$thisWeek = $templateMode ? [] : expand_menu($db, $today, 7);
+$reviewDays = (int)$reviewStart->diff($reviewEnd)->format('%a') + 1;
+$reviewEntries = $templateMode ? [] : expand_menu($db, $reviewStart, $reviewDays);
 
 page_header('Menu planning', 'menu');
 ?>
@@ -229,6 +248,9 @@ page_header('Menu planning', 'menu');
     <?= csrf_field() ?>
     <input type="hidden" name="action" value="settings">
     <input type="hidden" name="week" value="<?= $week ?>">
+    <?php foreach ($reviewParams as $name => $value): ?>
+      <input type="hidden" name="<?= e($name) ?>" value="<?= e($value) ?>">
+    <?php endforeach; ?>
     <?php foreach ($selectedWeeks as $w): ?>
       <input type="hidden" name="weeks[]" value="<?= $w ?>" data-menu-selected-week>
     <?php endforeach; ?>
@@ -267,6 +289,9 @@ page_header('Menu planning', 'menu');
     <form method="get" action="<?= e(url()) ?>" data-menu-selection>
       <input type="hidden" name="p" value="menu">
       <input type="hidden" name="week" value="<?= $week ?>">
+      <?php foreach ($reviewParams as $name => $value): ?>
+        <input type="hidden" name="<?= e($name) ?>" value="<?= e($value) ?>">
+      <?php endforeach; ?>
       <?php foreach ($selectedWeeks as $w): ?>
         <input type="hidden" name="weeks[]" value="<?= $w ?>" data-menu-selected-week>
       <?php endforeach; ?>
@@ -304,7 +329,7 @@ page_header('Menu planning', 'menu');
       </label>
       <div class="menu-filter-actions">
         <a class="btn btn-quiet" data-menu-selection-link
-           href="<?= e(url('menu', ['week' => $week, 'weeks' => $selectedWeeks])) ?>">Clear</a>
+           href="<?= e(url('menu', ['week' => $week, 'weeks' => $selectedWeeks] + $reviewParams)) ?>">Clear</a>
         <button type="submit">Apply filters</button>
       </div>
     </form>
@@ -328,6 +353,9 @@ page_header('Menu planning', 'menu');
 <form method="post" class="menu-week-desktop" data-menu-week data-track-unsaved>
   <?= csrf_field() ?>
   <input type="hidden" name="action" value="save_weeks">
+  <?php foreach ($reviewParams as $name => $value): ?>
+    <input type="hidden" name="<?= e($name) ?>" value="<?= e($value) ?>">
+  <?php endforeach; ?>
   <?php foreach ($selectedWeeks as $w): ?>
     <input type="hidden" name="weeks[]" value="<?= $w ?>" data-menu-selected-week>
   <?php endforeach; ?>
@@ -446,6 +474,9 @@ page_header('Menu planning', 'menu');
 <form method="post" class="menu-week-mobile" data-menu-week data-track-unsaved>
   <?= csrf_field() ?>
   <input type="hidden" name="action" value="save_weeks">
+  <?php foreach ($reviewParams as $name => $value): ?>
+    <input type="hidden" name="<?= e($name) ?>" value="<?= e($value) ?>">
+  <?php endforeach; ?>
   <?php foreach ($selectedWeeks as $w): ?>
     <input type="hidden" name="weeks[]" value="<?= $w ?>" data-menu-selected-week>
   <?php endforeach; ?>
@@ -474,12 +505,38 @@ page_header('Menu planning', 'menu');
 
 <?php if (!$templateMode): ?>
 <div class="card">
-  <h2>This week (<?= e($today->format('M j')) ?> – <?= e($today->modify('+6 days')->format('M j')) ?>)</h2>
+  <h2>Menu review (<?= e($reviewStart->format('M j')) ?> – <?= e($reviewEnd->format('M j')) ?>)</h2>
+  <?php if ($reviewRangeError): ?>
+    <p class="flash flash-error" role="alert">Choose a valid date range from today through the end of week 4.</p>
+  <?php endif; ?>
+  <form method="get" action="<?= e(url()) ?>" class="form-row" data-menu-selection data-menu-review>
+    <input type="hidden" name="p" value="menu">
+    <input type="hidden" name="week" value="<?= $week ?>">
+    <?php foreach ($menuFilterParams as $name => $values): ?>
+      <?php if ($name === 'review_start' || $name === 'review_end') continue; ?>
+      <?php foreach ((array)$values as $value): ?>
+        <input type="hidden" name="<?= e($name) ?><?= is_array($values) ? '[]' : '' ?>" value="<?= e((string)$value) ?>"
+            <?= $name === 'weeks' ? 'data-menu-selected-week' : '' ?>>
+      <?php endforeach; ?>
+    <?php endforeach; ?>
+    <div>
+      <label for="review-start">Start date</label>
+      <input id="review-start" type="date" name="review_start" value="<?= e($reviewStart->format('Y-m-d')) ?>"
+             min="<?= e($today->format('Y-m-d')) ?>" max="<?= e($reviewLastDay->format('Y-m-d')) ?>" required>
+    </div>
+    <div>
+      <label for="review-end">End date</label>
+      <input id="review-end" type="date" name="review_end" value="<?= e($reviewEnd->format('Y-m-d')) ?>"
+             min="<?= e($today->format('Y-m-d')) ?>" max="<?= e($reviewLastDay->format('Y-m-d')) ?>" required>
+    </div>
+    <div><button type="submit">Review dates</button></div>
+    <p class="flash flash-error" role="alert" data-review-order-error hidden>Start date must be on or before end date.</p>
+  </form>
   <p class="small muted">Skip meals you won't cook — skipped meals are left out of shopping suggestions.</p>
-  <div class="table-scroll" role="region" aria-label="This week" tabindex="0">
+  <div class="table-scroll" role="region" aria-label="Menu review" tabindex="0">
   <table class="grid">
     <tr><th>Date</th><th>Meal</th><th>Planned</th><th></th></tr>
-    <?php foreach ($thisWeek as $entry): ?>
+    <?php foreach ($reviewEntries as $entry): ?>
       <tr class="<?= $entry['skipped'] ? 'menu-cell-skip' : '' ?>">
         <td><?= e($entry['date']->format('D M j')) ?> <span class="muted small">wk<?= $entry['week_no'] ?></span></td>
         <td><?= e($entry['meal_time_name']) ?></td>
@@ -498,6 +555,9 @@ page_header('Menu planning', 'menu');
               <?= csrf_field() ?>
               <input type="hidden" name="action" value="toggle_skip">
               <input type="hidden" name="week" value="<?= $week ?>">
+              <?php foreach ($reviewParams as $name => $value): ?>
+                <input type="hidden" name="<?= e($name) ?>" value="<?= e($value) ?>">
+              <?php endforeach; ?>
               <?php foreach ($selectedWeeks as $w): ?>
                 <input type="hidden" name="weeks[]" value="<?= $w ?>" data-menu-selected-week>
               <?php endforeach; ?>

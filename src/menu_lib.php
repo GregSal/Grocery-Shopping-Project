@@ -32,6 +32,43 @@ function rotation_week_for(PDO $db, DateTimeImmutable $date): int
     return (($weeks % ROTATION_WEEKS) + ROTATION_WEEKS) % ROTATION_WEEKS + 1;
 }
 
+/** Last day of the current four-week rotation cycle. */
+function menu_rotation_end(DateTimeImmutable $today, int $currentWeek): DateTimeImmutable
+{
+    return monday_of($today)->modify('+' . ((ROTATION_WEEKS - $currentWeek) * 7 + 6) . ' days');
+}
+
+/** Validate an inclusive review range within the current rotation cycle. */
+function menu_review_range(mixed $startValue, mixed $endValue, DateTimeImmutable $today, DateTimeImmutable $lastDay): ?array
+{
+    if (!is_string($startValue) || !is_string($endValue)
+        || !preg_match('/^\d{4}-\d{2}-\d{2}$/D', $startValue)
+        || !preg_match('/^\d{4}-\d{2}-\d{2}$/D', $endValue)) {
+        return null;
+    }
+    $start = DateTimeImmutable::createFromFormat('!Y-m-d', $startValue);
+    $end = DateTimeImmutable::createFromFormat('!Y-m-d', $endValue);
+    if (!$start || !$end || $start->format('Y-m-d') !== $startValue || $end->format('Y-m-d') !== $endValue
+        || $start < $today->setTime(0, 0) || $end > $lastDay || $start > $end) {
+        return null;
+    }
+    return [$start, $end];
+}
+
+/** Use the account's selected review range while it remains in the current cycle. */
+function menu_review_default_range(DateTimeImmutable $today, DateTimeImmutable $lastDay): array
+{
+    $accountId = (int)($_SESSION['account_id'] ?? 0);
+    $saved = $_SESSION['menu_review_range'] ?? null;
+    if ($accountId > 0 && is_array($saved) && ($saved['account_id'] ?? null) === $accountId) {
+        $range = menu_review_range($saved['start'] ?? null, $saved['end'] ?? null, $today, $lastDay);
+        if ($range !== null) {
+            return $range;
+        }
+    }
+    return [$today, min($today->modify('+6 days'), $lastDay)];
+}
+
 /** Enabled meal times, ordered. */
 function enabled_meal_times(PDO $db): array
 {

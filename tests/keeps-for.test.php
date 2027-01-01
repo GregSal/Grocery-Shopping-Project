@@ -114,9 +114,51 @@ if ($scenario === 'show-all') {
     $_GET['show_all'] = '1';
 }
 $_SESSION = [];
+if (in_array($scenario, ['review-default', 'review-override', 'review-manual', 'review-maximum', 'review-invalid'], true)) {
+    $_SESSION = [
+        'account_id' => 17,
+        'menu_review_range' => [
+            'account_id' => 17,
+            'start' => $today->modify('+1 day')->format('Y-m-d'),
+            'end' => $today->modify('+2 days')->format('Y-m-d'),
+        ],
+    ];
+    $_GET = match ($scenario) {
+        'review-default' => [],
+        'review-override' => ['start' => $today->format('Y-m-d'), 'days' => '5'],
+        'review-manual' => ['start' => $today->format('Y-m-d'), 'days' => '11'],
+        'review-maximum' => ['start' => $today->format('Y-m-d'), 'days' => '28'],
+        'review-invalid' => ['days' => '29'],
+    };
+}
 ob_start();
 require __DIR__ . '/../src/pages/list.php';
 $html = ob_get_clean();
+
+if (in_array($scenario, ['review-default', 'review-override', 'review-manual', 'review-maximum', 'review-invalid'], true)) {
+    $expectedStart = in_array($scenario, ['review-default', 'review-invalid'], true) ? $today->modify('+1 day') : $today;
+    $expectedDays = match ($scenario) {
+        'review-default', 'review-invalid' => 2,
+        'review-override' => 5,
+        'review-manual' => 11,
+        'review-maximum' => 28,
+    };
+    check(str_contains($html, 'id="start" name="start" value="' . $expectedStart->format('Y-m-d') . '"'),
+        'Shopping list start did not match the selected range.');
+    check(str_contains($html, 'id="days" value="' . $expectedDays . '"'),
+        'Shopping list days did not match the selected range.');
+    check(str_contains(suggestion($html, 1), 'Boundary meal'), 'The range did not drive menu suggestions.');
+    check(str_contains(suggestion($html, 1), 'Shared meal') === !in_array($scenario, ['review-default', 'review-invalid'], true),
+        'Suggestions did not honor the selected start date.');
+    check(str_contains($html, 'Days must be a whole number from 1 to 28.') === ($scenario === 'review-invalid'),
+        'Invalid day counts must be reported.');
+    preg_match('~<datalist id="day-options">(.*?)</datalist>~s', $html, $options);
+    preg_match_all('~<option value="(\d+)">~', $options[1] ?? '', $values);
+    check($values[1] === ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '12', '14'],
+        'Day suggestions do not match the requested choices.');
+    echo "Shopping list review range test passed.\n";
+    exit;
+}
 
 function suggestion(string $html, int $itemId): string
 {

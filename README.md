@@ -11,6 +11,12 @@ A PHP + MariaDB web app for household grocery management:
    grouped by meal time. Save selected weeks saves every day of the checked
    weeks, including collapsed ones; unchecked weeks are not changed.
    Type a meal name and choose a matching recipe or leftover from the list.
+   Menu review can show any inclusive date range from today through the end
+   of the current rotation's week 4; skips apply to those specific dates.
+   The selected review range supplies the default dates for shopping-list
+   suggestions during the current login session. Review dates apply when
+   changed; save pending menu edits first. Shopping-list days also accepts
+   manually entered whole numbers from 1 through 28.
 2. **Shopping list builder** — the menu *suggests* groceries for a date range;
    you accept ("need it") or dismiss ("have it at home") each suggestion and
    add anything else manually. Menu ingredients and keep-in-stock staples

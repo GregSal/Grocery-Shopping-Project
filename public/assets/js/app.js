@@ -167,6 +167,8 @@ document.addEventListener('DOMContentLoaded', function () {
   // Auto-submit forms marked data-autosubmit when any control changes.
   document.querySelectorAll('form[data-autosubmit]').forEach(function (form) {
     form.addEventListener('change', function () {
+      var daysInput = document.getElementById('days');
+      if (daysInput && daysInput.form === form && !daysInput.reportValidity()) { return; }
       rememberSuggestion(form);
       if (form.dataset && form.dataset.listLineDetails !== undefined) {
         rememberRow(form, '[data-list-line-id]', 'listLineId', listLineScrollKey);
@@ -177,6 +179,27 @@ document.addEventListener('DOMContentLoaded', function () {
       form.submit();
     });
   });
+
+  var reviewStart = document.getElementById('review-start');
+  if (reviewStart) {
+    var reviewForm = reviewStart.form;
+    var reviewEnd = reviewForm.querySelector('#review-end');
+    var reviewOrderError = reviewForm.querySelector('[data-review-order-error]');
+    reviewForm.addEventListener('change', function (event) {
+      if (event.target !== reviewStart && event.target !== reviewEnd) { return; }
+      var reversed = reviewStart.value && reviewEnd.value && reviewStart.value > reviewEnd.value;
+      reviewOrderError.hidden = !reversed;
+      if (!reviewStart.validity.valid || !reviewEnd.validity.valid || reversed) { return; }
+      if (document.querySelector('[data-track-unsaved] .btn-unsaved') &&
+          !window.confirm('Changing review dates will discard unsaved menu changes. Continue?')) {
+        reviewStart.value = reviewStart.defaultValue;
+        reviewEnd.value = reviewEnd.defaultValue;
+        reviewOrderError.hidden = true;
+        return;
+      }
+      reviewForm.requestSubmit();
+    });
+  }
 
   var searchableInputs = new WeakMap();
   document.querySelectorAll('select[data-searchable-select]').forEach(function (select, index) {

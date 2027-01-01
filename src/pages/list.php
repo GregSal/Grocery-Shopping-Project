@@ -9,6 +9,10 @@ $pageId = $isPreviewPage ? 'preview' : 'list';
 $showAll = ($_GET['show_all'] ?? '') === '1';
 $showNeedIt = ($_GET['show_need_it'] ?? '1') === '1';
 $showHaveIt = ($_GET['show_have_it'] ?? '1') === '1';
+$today = new DateTimeImmutable('today');
+$reviewLastDay = menu_rotation_end($today, rotation_week_for($db, $today));
+[$reviewStart, $reviewEnd] = menu_review_default_range($today, $reviewLastDay);
+$reviewDays = (int)$reviewStart->diff($reviewEnd)->format('%a') + 1;
 $listParams = array_filter([
     'start' => $_GET['start'] ?? null,
     'days' => $_GET['days'] ?? null,
@@ -16,11 +20,13 @@ $listParams = array_filter([
     'show_need_it' => $showNeedIt ? '1' : '0',
     'show_have_it' => $showHaveIt ? '1' : '0',
 ], static fn($value) => $value !== null);
-$startRaw = $_GET['start'] ?? '';
+$startRaw = $_GET['start'] ?? $reviewStart->format('Y-m-d');
 $start = preg_match('/^\d{4}-\d{2}-\d{2}$/', $startRaw)
     ? new DateTimeImmutable($startRaw)
-    : new DateTimeImmutable('today');
-$days = max(1, min(28, (int)($_GET['days'] ?? 7)));
+    : $reviewStart;
+$daysRaw = $_GET['days'] ?? (string)$reviewDays;
+$invalidDays = !is_string($daysRaw) || !ctype_digit($daysRaw) || (int)$daysRaw < 1 || (int)$daysRaw > 28;
+$days = $invalidDays ? $reviewDays : (int)$daysRaw;
 $end = $start->modify('+' . ($days - 1) . ' days');
 $listDateRange = $start->format('M j, Y') . ' – ' . $end->format('M j, Y');
 
@@ -394,6 +400,9 @@ if ($list === null): ?>
 <?php if (!$isPreviewPage): ?>
 <div class="card">
   <h2>Suggestions</h2>
+  <?php if ($invalidDays): ?>
+    <p class="flash flash-error" role="alert">Days must be a whole number from 1 to 28.</p>
+  <?php endif; ?>
   <div class="form-row">
     <form method="get" class="form-row" data-autosubmit>
       <input type="hidden" name="p" value="list">
@@ -403,11 +412,13 @@ if ($list === null): ?>
       </div>
       <div>
         <label for="days">Days</label>
-        <select name="days" id="days">
-          <?php foreach ([3, 5, 7, 10, 14, 21, 28] as $d): ?>
-            <option value="<?= $d ?>" <?= $d === $days ? 'selected' : '' ?>><?= $d ?></option>
+        <input type="number" name="days" id="days" value="<?= $days ?>" min="1" max="28" step="1"
+               list="day-options" required>
+        <datalist id="day-options">
+          <?php foreach ([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14] as $d): ?>
+            <option value="<?= $d ?>">
           <?php endforeach; ?>
-        </select>
+        </datalist>
       </div>
       <fieldset class="suggestion-show">
         <legend>Show</legend>
