@@ -161,7 +161,12 @@ table.grid .placement-select-column { width: 3rem; }
 .menu-filter-group p { margin: 0.3rem 0; }
 .menu-filter-actions { display: flex; justify-content: flex-end; align-items: center; gap: 0.5rem; margin-top: 1rem; }
 .week-tabs { display: flex; gap: 0.25rem; margin-bottom: 0.75rem; flex-wrap: wrap; }
-.week-tabs a {
+.week-tabs label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  cursor: pointer;
   padding: 0.45rem 0.9rem;
   border-radius: 8px 8px 0 0;
   background: #e8ebe4;
@@ -169,10 +174,15 @@ table.grid .placement-select-column { width: 3rem; }
   color: var(--text);
   font-weight: 600;
 }
-.week-tabs a.active { background: var(--green); color: #fff; }
+.week-tabs label.active { background: var(--green); color: #fff; }
+.week-tabs input { accent-color: var(--green); }
+.menu-week-desktop[hidden], .menu-week-mobile[hidden],
+.menu-day-meals [hidden], .menu-grid [hidden] { display: none; }
 .menu-grid { overflow-x: auto; }
 .menu-grid table { min-width: 40rem; }
+.menu-grid td { min-width: 12rem; }
 .menu-grid select, .menu-grid .searchable-select-input { max-width: 11rem; font-size: 0.85rem; }
+.menu-week-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
 .menu-week-mobile { display: none; }
 .menu-cell-skip { opacity: 0.45; text-decoration: line-through; }
 
@@ -374,6 +384,8 @@ table.grid .placement-select-column { width: 3rem; }
   .menu-day { background: var(--card); border: 1px solid var(--border); border-radius: 8px; margin-bottom: 0.5rem; }
   .menu-day summary { padding: 0.75rem; font-weight: 600; cursor: pointer; }
   .menu-day-meals { padding: 0 0.75rem 0.75rem; }
+  .menu-day-meal-group { min-width: 0; margin: 0.75rem 0 0; border: 1px solid var(--border); border-radius: 8px; }
+  .menu-day-meal-group legend { font-weight: 600; }
   .menu-day-meals label { margin: 0.5rem 0 0; }
   .menu-day-meals select, .menu-day-meals .searchable-select-input { display: block; max-width: 100%; margin-top: 0.2rem; }
   .shop-item {

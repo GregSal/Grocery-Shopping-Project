@@ -21,7 +21,7 @@ function createWeekForms() {
       addEventListener: (type, handler) => { listeners[type] = handler; },
       dispatchEvent: (event) => { if (listeners[event.type]) { listeners[event.type](event); } }
     };
-    form.selects = ['slot[1][1]', 'slot[2][1]'].map((name) => {
+    form.selects = ['slot[1][1][1]', 'slot[1][2][1]', 'slot[4][1][1]'].map((name) => {
       const handlers = {};
       const select = {
         name,
@@ -67,6 +67,8 @@ test('menu edits synchronize between layouts and retain unsaved state', () => {
   mobile.selects[0].dispatchEvent(new Event('change', { bubbles: true }));
   assert.equal(desktop.selects[0].value, 'l2');
   assert.equal(desktop.selects[1].value, 'r1');
+  assert.equal(desktop.selects[2].value, 'r1');
+  assert.equal(mobile.selects[2].value, 'r1');
   assert.equal(desktop.button.unsaved, true);
   assert.equal(mobile.button.unsaved, true);
 
@@ -75,4 +77,18 @@ test('menu edits synchronize between layouts and retain unsaved state', () => {
   assert.equal(mobile.selects[0].value, 'r1');
   assert.equal(desktop.button.unsaved, false);
   assert.equal(mobile.button.unsaved, false);
+});
+
+test('different rotation weeks retain independent edits across layouts', () => {
+  const { forms: [desktop, mobile], Event } = createWeekForms();
+  desktop.selects[0].value = 'l2';
+  desktop.selects[0].dispatchEvent(new Event('change', { bubbles: true }));
+  mobile.selects[2].value = 'l2';
+  mobile.selects[2].dispatchEvent(new Event('change', { bubbles: true }));
+  desktop.selects[0].value = 'r1';
+  desktop.selects[0].dispatchEvent(new Event('change', { bubbles: true }));
+  assert.equal(mobile.selects[0].value, 'r1');
+  assert.equal(desktop.selects[2].value, 'l2');
+  assert.equal(desktop.button.unsaved, true);
+  assert.equal(mobile.button.unsaved, true);
 });

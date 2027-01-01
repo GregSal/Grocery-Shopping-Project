@@ -22,50 +22,59 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
              ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)",
             [$anchor !== '' ? $anchor : null]);
         flash('ok', 'Menu settings saved.');
-        redirect('menu', ['week' => (int)($_POST['week'] ?? 1)]);
+        redirect('menu', [
+            'week' => (int)($_POST['week'] ?? 1),
+            'weeks' => (array)($_POST['weeks'] ?? []),
+        ]);
     }
 
-    if ($action === 'save_week') {
-        $week = (int)($_POST['week'] ?? 1);
-        foreach ((array)($_POST['slot'] ?? []) as $dow => $byMeal) {
-            foreach ((array)$byMeal as $mealTimeId => $value) {
-                $dow = (int)$dow;
-                $mealTimeId = (int)$mealTimeId;
-                $recipeId = null;
-                $leftoverId = null;
-                if (preg_match('/^r(\d+)$/', (string)$value, $m)) {
-                    $recipeId = (int)$m[1];
-                } elseif (preg_match('/^l(\d+)$/', (string)$value, $m)) {
-                    $leftoverId = (int)$m[1];
-                }
+    if ($action === 'save_weeks') {
+        $weeks = array_values(array_unique(array_map('intval', (array)($_POST['weeks'] ?? []))));
+        if (!$weeks || array_diff($weeks, range(1, ROTATION_WEEKS))) {
+            flash('error', 'Select valid weeks to save.');
+            redirect('menu');
+        }
+        foreach ($weeks as $week) {
+            foreach ((array)($_POST['slot'][$week] ?? []) as $dow => $byMeal) {
+                foreach ((array)$byMeal as $mealTimeId => $value) {
+                    $dow = (int)$dow;
+                    $mealTimeId = (int)$mealTimeId;
+                    $recipeId = null;
+                    $leftoverId = null;
+                    if (preg_match('/^r(\d+)$/', (string)$value, $m)) {
+                        $recipeId = (int)$m[1];
+                    } elseif (preg_match('/^l(\d+)$/', (string)$value, $m)) {
+                        $leftoverId = (int)$m[1];
+                    }
 
-                if ($recipeId !== null) {
-                    db_exec($db,
-                        'INSERT INTO menu_slots (week_no, day_of_week, meal_time_id, recipe_id)
-                         VALUES (?, ?, ?, ?)
-                         ON DUPLICATE KEY UPDATE recipe_id = VALUES(recipe_id)',
-                        [$week, $dow, $mealTimeId, $recipeId]);
-                } else {
-                    db_exec($db,
-                        'DELETE FROM menu_slots WHERE week_no = ? AND day_of_week = ? AND meal_time_id = ?',
-                        [$week, $dow, $mealTimeId]);
-                }
+                    if ($recipeId !== null) {
+                        db_exec($db,
+                            'INSERT INTO menu_slots (week_no, day_of_week, meal_time_id, recipe_id)
+                             VALUES (?, ?, ?, ?)
+                             ON DUPLICATE KEY UPDATE recipe_id = VALUES(recipe_id)',
+                            [$week, $dow, $mealTimeId, $recipeId]);
+                    } else {
+                        db_exec($db,
+                            'DELETE FROM menu_slots WHERE week_no = ? AND day_of_week = ? AND meal_time_id = ?',
+                            [$week, $dow, $mealTimeId]);
+                    }
 
-                if ($leftoverId !== null) {
-                    db_exec($db,
-                        'INSERT INTO menu_leftovers (week_no, day_of_week, meal_time_id, source_recipe_id)
-                         VALUES (?, ?, ?, ?)
-                         ON DUPLICATE KEY UPDATE source_recipe_id = VALUES(source_recipe_id)',
-                        [$week, $dow, $mealTimeId, $leftoverId]);
-                } else {
-                    db_exec($db,
-                        'DELETE FROM menu_leftovers WHERE week_no = ? AND day_of_week = ? AND meal_time_id = ?',
-                        [$week, $dow, $mealTimeId]);
+                    if ($leftoverId !== null) {
+                        db_exec($db,
+                            'INSERT INTO menu_leftovers (week_no, day_of_week, meal_time_id, source_recipe_id)
+                             VALUES (?, ?, ?, ?)
+                             ON DUPLICATE KEY UPDATE source_recipe_id = VALUES(source_recipe_id)',
+                            [$week, $dow, $mealTimeId, $leftoverId]);
+                    } else {
+                        db_exec($db,
+                            'DELETE FROM menu_leftovers WHERE week_no = ? AND day_of_week = ? AND meal_time_id = ?',
+                            [$week, $dow, $mealTimeId]);
+                    }
                 }
             }
         }
-        flash('ok', 'Week ' . $week . ' saved.');
-        redirect('menu', ['week' => $week]);
+        flash('ok', 'Weeks ' . implode(', ', $weeks) . ' saved.');
+        redirect('menu', ['week' => $weeks[0], 'weeks' => $weeks]);
     }
 
     if ($action === 'toggle_skip') {
@@ -83,7 +92,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'INSERT INTO menu_skips (skip_date, meal_time_id) VALUES (?, ?)', [$date, $mealTimeId]);
             }
         }
-        redirect('menu', ['week' => (int)($_POST['week'] ?? 1)]);
+        redirect('menu', [
+            'week' => (int)($_POST['week'] ?? 1),
+            'weeks' => (array)($_POST['weeks'] ?? []),
+        ]);
     }
 }
 
@@ -177,7 +189,15 @@ $today = new DateTimeImmutable('today');
 $currentWeek = rotation_week_for($db, $today);
 $week = (int)($_GET['week'] ?? $currentWeek);
 $week = max(1, min(ROTATION_WEEKS, $week));
+$selectedWeeks = $readFilterIds('weeks', array_map(
+    static fn($w) => ['id' => $w],
+    range(1, ROTATION_WEEKS)
+));
+if (!$selectedWeeks) {
+    $selectedWeeks = [$week];
+}
 $menuFilterParams = array_filter([
+    'weeks' => $selectedWeeks,
     'filter_tags' => $selectedTags,
     'filter_complexities' => $selectedComplexity,
     'filter_cooks' => $selectedCooks,
@@ -188,12 +208,12 @@ if ($showInactive) {
 }
 
 $slots = [];
-foreach (db_all($db, 'SELECT * FROM menu_slots WHERE week_no = ?', [$week]) as $s) {
-    $slots[$s['day_of_week'] . '-' . $s['meal_time_id']] = (int)$s['recipe_id'];
+foreach (db_all($db, 'SELECT * FROM menu_slots WHERE week_no BETWEEN 1 AND ?', [ROTATION_WEEKS]) as $s) {
+    $slots[$s['week_no'] . '-' . $s['day_of_week'] . '-' . $s['meal_time_id']] = (int)$s['recipe_id'];
 }
 $leftovers = [];
-foreach (db_all($db, 'SELECT * FROM menu_leftovers WHERE week_no = ?', [$week]) as $l) {
-    $leftovers[$l['day_of_week'] . '-' . $l['meal_time_id']] =
+foreach (db_all($db, 'SELECT * FROM menu_leftovers WHERE week_no BETWEEN 1 AND ?', [ROTATION_WEEKS]) as $l) {
+    $leftovers[$l['week_no'] . '-' . $l['day_of_week'] . '-' . $l['meal_time_id']] =
         $l['source_recipe_id'] !== null ? (int)$l['source_recipe_id'] : 0;
 }
 
@@ -205,10 +225,13 @@ $thisWeek = $templateMode ? [] : expand_menu($db, $today, 7);
 page_header('Menu planning', 'menu');
 ?>
 <div class="card">
-  <form method="post" class="form-row" data-track-unsaved>
+  <form method="post" class="form-row" data-track-unsaved data-menu-selection>
     <?= csrf_field() ?>
     <input type="hidden" name="action" value="settings">
     <input type="hidden" name="week" value="<?= $week ?>">
+    <?php foreach ($selectedWeeks as $w): ?>
+      <input type="hidden" name="weeks[]" value="<?= $w ?>" data-menu-selected-week>
+    <?php endforeach; ?>
     <div class="menu-settings-header">
       <h2>Menu settings</h2>
     </div>
@@ -239,11 +262,14 @@ page_header('Menu planning', 'menu');
     <div class="menu-filter-header">
       <h2 id="menu-filter-title">Filter recipes</h2>
       <a class="btn btn-quiet" href="<?= e(url('menu', ['week' => $week] + $menuFilterParams)) ?>"
-         aria-label="Close filters">Close</a>
+         data-menu-selection-link aria-label="Close filters">Close</a>
     </div>
-    <form method="get" action="<?= e(url()) ?>">
+    <form method="get" action="<?= e(url()) ?>" data-menu-selection>
       <input type="hidden" name="p" value="menu">
       <input type="hidden" name="week" value="<?= $week ?>">
+      <?php foreach ($selectedWeeks as $w): ?>
+        <input type="hidden" name="weeks[]" value="<?= $w ?>" data-menu-selected-week>
+      <?php endforeach; ?>
       <?php
         $filterGroups = [
             ['Meal tags', 'filter_tags', $filterTags, $selectedTags],
@@ -277,7 +303,8 @@ page_header('Menu planning', 'menu');
         Show inactive recipes
       </label>
       <div class="menu-filter-actions">
-        <a class="btn btn-quiet" href="<?= e(url('menu', ['week' => $week])) ?>">Clear</a>
+        <a class="btn btn-quiet" data-menu-selection-link
+           href="<?= e(url('menu', ['week' => $week, 'weeks' => $selectedWeeks])) ?>">Clear</a>
         <button type="submit">Apply filters</button>
       </div>
     </form>
@@ -289,29 +316,43 @@ page_header('Menu planning', 'menu');
 
 <div class="week-tabs">
   <?php for ($w = 1; $w <= ROTATION_WEEKS; $w++): ?>
-    <a href="<?= e(url('menu', ['week' => $w] + $menuFilterParams)) ?>" class="<?= $w === $week ? 'active' : '' ?>">
+    <label class="<?= in_array($w, $selectedWeeks, true) ? 'active' : '' ?>">
+      <input type="checkbox" value="<?= $w ?>" data-menu-week-toggle <?= in_array($w, $selectedWeeks, true) ? 'checked' : '' ?>>
       Week <?= $w ?><?= $w === $currentWeek ? ' • now' : '' ?>
-    </a>
+    </label>
   <?php endfor; ?>
 </div>
+<p class="small muted" data-menu-no-weeks hidden>Select a week to show its menu.</p>
 
 <?php $menuSlotFields = []; ?>
 <form method="post" class="menu-week-desktop" data-menu-week data-track-unsaved>
   <?= csrf_field() ?>
-  <input type="hidden" name="action" value="save_week">
-  <input type="hidden" name="week" value="<?= $week ?>">
+  <input type="hidden" name="action" value="save_weeks">
+  <?php foreach ($selectedWeeks as $w): ?>
+    <input type="hidden" name="weeks[]" value="<?= $w ?>" data-menu-selected-week>
+  <?php endforeach; ?>
   <div class="menu-grid">
     <table class="grid">
       <tr>
-        <th>Day</th>
-        <?php foreach ($mealTimes as $mt): ?><th><?= e($mt['name']) ?></th><?php endforeach; ?>
+        <th rowspan="2" scope="col">Day</th>
+        <?php foreach ($mealTimes as $mt): ?>
+          <th scope="colgroup" data-menu-meal-heading colspan="<?= count($selectedWeeks) ?>"><?= e($mt['name']) ?></th>
+        <?php endforeach; ?>
+      </tr>
+      <tr>
+        <?php foreach ($mealTimes as $mt): ?>
+          <?php for ($w = 1; $w <= ROTATION_WEEKS; $w++): ?>
+            <th scope="col" data-menu-week-column="<?= $w ?>" <?= !in_array($w, $selectedWeeks, true) ? 'hidden' : '' ?>>Week <?= $w ?></th>
+          <?php endfor; ?>
+        <?php endforeach; ?>
       </tr>
       <?php foreach ($dayNames as $dow => $dayName): ?>
         <tr>
           <th><?= e($dayName) ?></th>
           <?php foreach ($mealTimes as $mt): ?>
+            <?php for ($w = 1; $w <= ROTATION_WEEKS; $w++): ?>
             <?php
-              $key = $dow . '-' . $mt['id'];
+              $key = $w . '-' . $dow . '-' . $mt['id'];
               $sel = isset($slots[$key]) ? 'r' . $slots[$key]
                    : (isset($leftovers[$key]) ? 'l' . $leftovers[$key] : '');
               $mealType = strtolower((string)$mt['name']);
@@ -358,10 +399,10 @@ page_header('Menu planning', 'menu');
                   }
               }
             ?>
-            <td>
+            <td data-menu-week-column="<?= $w ?>" <?= !in_array($w, $selectedWeeks, true) ? 'hidden' : '' ?>>
               <?php ob_start(); ?>
-              <select name="slot[<?= $dow ?>][<?= $mt['id'] ?>]" data-menu-slot data-searchable-select
-                      aria-label="<?= e($dayName . ' ' . $mt['name']) ?>">
+              <select name="slot[<?= $w ?>][<?= $dow ?>][<?= $mt['id'] ?>]" data-menu-slot data-searchable-select
+                      aria-label="<?= e('Week ' . $w . ' ' . $dayName . ' ' . $mt['name']) ?>">
                 <option value="">—</option>
                 <optgroup label="Recipes">
                   <?php if ($currentRecipe !== null): ?>
@@ -387,36 +428,48 @@ page_header('Menu planning', 'menu');
                 <?php endif; ?>
               </select>
               <?php
-                $menuSlotFields[$dow][(int)$mt['id']] = ob_get_clean();
-                echo $menuSlotFields[$dow][(int)$mt['id']];
+                $menuSlotFields[$w][$dow][(int)$mt['id']] = ob_get_clean();
+                echo $menuSlotFields[$w][$dow][(int)$mt['id']];
               ?>
             </td>
+            <?php endfor; ?>
           <?php endforeach; ?>
         </tr>
       <?php endforeach; ?>
     </table>
   </div>
-  <p><button type="submit" data-unsaved-save>Save week <?= $week ?></button></p>
+  <p class="menu-week-actions">
+    <button type="submit" data-unsaved-save>Save selected weeks</button>
+  </p>
 </form>
 
 <form method="post" class="menu-week-mobile" data-menu-week data-track-unsaved>
   <?= csrf_field() ?>
-  <input type="hidden" name="action" value="save_week">
-  <input type="hidden" name="week" value="<?= $week ?>">
+  <input type="hidden" name="action" value="save_weeks">
+  <?php foreach ($selectedWeeks as $w): ?>
+    <input type="hidden" name="weeks[]" value="<?= $w ?>" data-menu-selected-week>
+  <?php endforeach; ?>
   <?php foreach ($dayNames as $dow => $dayName): ?>
     <details class="menu-day" <?= $dow === 1 ? 'open' : '' ?>>
       <summary><?= e($dayName) ?></summary>
       <div class="menu-day-meals">
         <?php foreach ($mealTimes as $mt): ?>
-          <label>
-            <?= e($mt['name']) ?>
-            <?= $menuSlotFields[$dow][(int)$mt['id']] ?>
-          </label>
+          <fieldset class="menu-day-meal-group">
+            <legend><?= e($mt['name']) ?></legend>
+            <?php for ($w = 1; $w <= ROTATION_WEEKS; $w++): ?>
+              <label data-menu-week-column="<?= $w ?>" <?= !in_array($w, $selectedWeeks, true) ? 'hidden' : '' ?>>
+                Week <?= $w ?>
+                <?= $menuSlotFields[$w][$dow][(int)$mt['id']] ?>
+              </label>
+            <?php endfor; ?>
+          </fieldset>
         <?php endforeach; ?>
       </div>
     </details>
   <?php endforeach; ?>
-  <p><button type="submit" data-unsaved-save>Save week <?= $week ?></button></p>
+  <p class="menu-week-actions">
+    <button type="submit" data-unsaved-save>Save selected weeks</button>
+  </p>
 </form>
 
 <?php if (!$templateMode): ?>
@@ -441,10 +494,13 @@ page_header('Menu planning', 'menu');
           <?php if ($entry['is_leftover']): ?>
             <button type="button" class="btn-small btn-quiet" disabled title="Leftover meals are automatically skipped.">Skipped</button>
           <?php else: ?>
-            <form method="post" class="inline-form">
+            <form method="post" class="inline-form" data-menu-selection>
               <?= csrf_field() ?>
               <input type="hidden" name="action" value="toggle_skip">
               <input type="hidden" name="week" value="<?= $week ?>">
+              <?php foreach ($selectedWeeks as $w): ?>
+                <input type="hidden" name="weeks[]" value="<?= $w ?>" data-menu-selected-week>
+              <?php endforeach; ?>
               <input type="hidden" name="date" value="<?= e($entry['date']->format('Y-m-d')) ?>">
               <input type="hidden" name="meal_time_id" value="<?= $entry['meal_time_id'] ?>">
               <button type="submit" class="btn-small <?= $entry['skipped'] ? '' : 'btn-quiet' ?>">

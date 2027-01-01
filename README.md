@@ -4,8 +4,12 @@ A PHP + MariaDB web app for household grocery management:
 
 1. **Menu planning** — a 4-week rotating meal calendar (breakfast / lunch /
    dinner / snacks, each can be turned off; individual meals can be skipped;
-   dinners can supply later "leftover" lunches). On narrow screens, expand a day
-   to edit its meals; Save week saves every day, including collapsed ones.
+   dinners can supply later "leftover" lunches). Tick the week tabs to compare
+   multiple weeks, with the current week selected by default. Weekdays share
+   rows and each meal time groups the selected weeks together.
+   On narrow screens, expand a day to compare and edit the selected weeks,
+   grouped by meal time. Save selected weeks saves every day of the checked
+   weeks, including collapsed ones; unchecked weeks are not changed.
    Type a meal name and choose a matching recipe or leftover from the list.
 2. **Shopping list builder** — the menu *suggests* groceries for a date range;
    you accept ("need it") or dismiss ("have it at home") each suggestion and

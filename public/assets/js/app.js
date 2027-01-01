@@ -263,6 +263,7 @@ document.addEventListener('DOMContentLoaded', function () {
     );
     var updateSaveButton = function () {
       var unsaved = form.dataset.pendingChanges === 'true' || Array.from(controls).some(function (control) {
+        if (control.disabled) { return false; }
         if (control.tagName === 'SELECT') {
           var defaultOption = Array.from(control.options).find(function (option) {
             return option.defaultSelected;
@@ -297,6 +298,56 @@ document.addEventListener('DOMContentLoaded', function () {
       });
     });
   });
+
+  var menuWeekToggles = document.querySelectorAll('[data-menu-week-toggle]');
+  if (menuWeekToggles.length) {
+    var menuSelectionForms = document.querySelectorAll('form[data-menu-week], form[data-menu-selection]');
+    function updateMenuWeeks() {
+      var weeks = Array.from(menuWeekToggles)
+        .filter(function (toggle) { return toggle.checked; })
+        .map(function (toggle) { return toggle.value; });
+      menuWeekToggles.forEach(function (toggle) {
+        toggle.closest('label').classList.toggle('active', toggle.checked);
+      });
+      document.querySelectorAll('[data-menu-week-column]').forEach(function (column) {
+        column.hidden = !weeks.includes(column.dataset.menuWeekColumn);
+        column.querySelectorAll('select, input').forEach(function (control) {
+          control.disabled = column.hidden;
+        });
+      });
+      document.querySelectorAll('[data-menu-meal-heading]').forEach(function (heading) {
+        heading.colSpan = Math.max(1, weeks.length);
+      });
+      menuWeekForms.forEach(function (form) {
+        form.hidden = weeks.length === 0;
+        form.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      document.querySelector('[data-menu-no-weeks]').hidden = weeks.length !== 0;
+      menuSelectionForms.forEach(function (form) {
+        form.querySelectorAll('[data-menu-selected-week]').forEach(function (input) { input.remove(); });
+        weeks.forEach(function (week) {
+          var input = document.createElement('input');
+          input.type = 'hidden';
+          input.name = 'weeks[]';
+          input.value = week;
+          input.setAttribute('data-menu-selected-week', '');
+          form.appendChild(input);
+        });
+      });
+      document.querySelectorAll('[data-menu-selection-link]').forEach(function (link) {
+        var target = new URL(link.href);
+        Array.from(target.searchParams.keys()).forEach(function (key) {
+          if (key === 'weeks' || key.startsWith('weeks[')) { target.searchParams.delete(key); }
+        });
+        weeks.forEach(function (week, index) { target.searchParams.set('weeks[' + index + ']', week); });
+        link.href = target.toString();
+      });
+    }
+    menuWeekToggles.forEach(function (toggle) {
+      toggle.addEventListener('change', updateMenuWeeks);
+    });
+    updateMenuWeeks();
+  }
 
   document.querySelectorAll('[data-placement-table]').forEach(function (table) {
     var rows = table.querySelectorAll('[data-placement-row]');
