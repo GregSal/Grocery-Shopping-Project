@@ -482,9 +482,6 @@ document.addEventListener('DOMContentLoaded', function () {
     var destination = item.querySelector('[data-shop-destination]');
     var newLocation = item.querySelector('[data-shop-new-location]');
     var newName = newLocation.querySelector('input');
-    var handle = item.querySelector('.shop-drag-handle');
-    var drag = null;
-
     destination.addEventListener('change', function () {
       newLocation.hidden = destination.value !== 'new';
       if (!newLocation.hidden) { newName.focus(); }
@@ -498,43 +495,6 @@ document.addEventListener('DOMContentLoaded', function () {
       moveShopItem(item, destination.value, newName.value);
     });
 
-    function dropTarget(event) {
-      var element = document.elementFromPoint(event.clientX, event.clientY);
-      var section = element && element.closest('.shop-section[data-section-id]');
-      return section && section !== item.closest('.shop-section') ? section : null;
-    }
-    function clearDrag() {
-      if (drag && drag.target) { drag.target.classList.remove('is-drop-target'); }
-      item.classList.remove('is-dragging');
-      drag = null;
-    }
-    handle.addEventListener('pointerdown', function (event) {
-      if (event.button !== 0 || !event.isPrimary || item.dataset.moving) { return; }
-      drag = { id: event.pointerId, x: event.clientX, y: event.clientY, active: false, target: null };
-      handle.setPointerCapture(event.pointerId);
-    });
-    handle.addEventListener('pointermove', function (event) {
-      if (!drag || drag.id !== event.pointerId) { return; }
-      if (!drag.active && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 8) { return; }
-      drag.active = true;
-      item.classList.add('is-dragging');
-      var target = dropTarget(event);
-      if (target !== drag.target) {
-        if (drag.target) { drag.target.classList.remove('is-drop-target'); }
-        if (target) { target.classList.add('is-drop-target'); }
-        drag.target = target;
-      }
-      if (event.clientY < 48) { window.scrollBy(0, -12); }
-      if (event.clientY > window.innerHeight - 48) { window.scrollBy(0, 12); }
-    });
-    handle.addEventListener('pointerup', function (event) {
-      if (!drag || drag.id !== event.pointerId) { return; }
-      var target = drag.active ? dropTarget(event) : null;
-      clearDrag();
-      if (target) { moveShopItem(item, target.dataset.sectionId, ''); }
-    });
-    handle.addEventListener('pointercancel', clearDrag);
-    handle.addEventListener('lostpointercapture', clearDrag);
   });
 
   // Store route: reorder sections with a Pointer Events drag handle.

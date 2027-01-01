@@ -228,9 +228,6 @@ table.grid .placement-select-column { width: 3rem; }
 .shop-item.in-cart .name { text-decoration: line-through; }
 .shop-item .shop-details { display: block; color: var(--muted); font-size: 0.9rem; }
 .shop-item .qty { margin-left: auto; color: var(--muted); white-space: nowrap; }
-.shop-drag-handle { padding: 0.55rem; touch-action: none; cursor: grab; flex: none; }
-.shop-item.is-dragging .shop-drag-handle { cursor: grabbing; }
-.shop-section.is-drop-target h2 { outline: 3px solid var(--amber); outline-offset: 2px; }
 .shop-location { position: relative; flex: none; }
 .shop-location summary {
   cursor: pointer;
@@ -380,11 +377,10 @@ table.grid .placement-select-column { width: 3rem; }
   .menu-day-meals select { display: block; max-width: 100%; margin-top: 0.2rem; }
   .shop-item {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas: "drag label label" "drag qty location";
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "label label" "qty location";
     gap: 0.4rem 0.6rem;
   }
-  .shop-drag-handle { grid-area: drag; min-width: 44px; min-height: 44px; }
   .shop-item-label { grid-area: label; }
   .shop-item .qty { grid-area: qty; min-width: 0; margin-left: 0; white-space: normal; overflow-wrap: anywhere; }
   .shop-location { grid-area: location; justify-self: end; }

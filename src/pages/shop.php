@@ -165,7 +165,6 @@ if ($list === null): ?>
         <div class="shop-item <?= $row['state'] === 'in_cart' ? 'in-cart' : '' ?>"
              data-id="<?= (int)$row['id'] ?>" data-csrf="<?= e($csrf) ?>" data-url="<?= e($postUrl) ?>"
              data-ad-hoc="<?= $row['item_id'] === null ? '1' : '0' ?>">
-          <button type="button" class="shop-drag-handle btn-quiet" aria-label="Drag <?= e($row['display_name']) ?> to another location" title="Drag to another visible location">☰</button>
           <label class="shop-item-label">
             <input type="checkbox" <?= $row['state'] === 'in_cart' ? 'checked' : '' ?>>
             <span class="name"><?= e($row['display_name']) ?>

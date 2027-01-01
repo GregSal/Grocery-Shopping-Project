@@ -32,6 +32,7 @@ A PHP + MariaDB web app for household grocery management:
    selections, and Show all remain visible regardless of this limit.
 3. **Sorted shopping view** — the list ordered by your route through a chosen
    store (sections/aisles in walking order), phone-friendly with tap-to-check.
+   Use an item's Location control to move it to another section.
    On narrow screens, quantities and location controls appear below item names.
 4. **Items** — editing, saving, or cancelling returns to the item row while
    retaining the current category and search filters. If a saved item no longer
