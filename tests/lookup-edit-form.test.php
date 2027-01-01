@@ -19,7 +19,7 @@ $_GET['edit'] = '42';
 
 foreach ([
     ['table' => 'meal_tags', 'page' => 'tags', 'title' => 'Tags', 'has_sort' => true, 'has_description' => true],
-    ['table' => 'item_categories', 'page' => 'categories', 'title' => 'Categories', 'has_sort' => true],
+    ['table' => 'categories', 'page' => 'categories', 'title' => 'Categories', 'has_sort' => true, 'reorder' => true],
     ['table' => 'people', 'page' => 'people', 'title' => 'People', 'has_sort' => false],
 ] as $options) {
     ob_start();
@@ -36,7 +36,7 @@ foreach ([
         '//input[@name="name" and @form="lookup-edit-42"]',
         '//button[@type="submit" and @form="lookup-edit-42"]',
     ];
-    if ($options['has_sort']) {
+    if ($options['has_sort'] && !($options['reorder'] ?? false)) {
         $checks[] = '//input[@name="sort_order" and @form="lookup-edit-42"]';
     }
     if ($options['has_description'] ?? false) {
@@ -45,6 +45,9 @@ foreach ([
     foreach ($checks as $check) {
         if ($xpath->query($check)->length !== 1) {
             throw new RuntimeException($options['page'] . ': missing edit form control: ' . $check);
+        }
+        if (($options['reorder'] ?? false) && $xpath->query('//*[@name="sort_order"]')->length !== 0) {
+            throw new RuntimeException('Categories must not expose sort order inputs.');
         }
     }
 }

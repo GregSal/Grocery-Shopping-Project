@@ -12,6 +12,7 @@ function lookup_crud_page(array $opts): void
     $page     = $opts['page'];
     $title    = $opts['title'];
     $hasSort  = $opts['has_sort'] ?? true;
+    $reorder = $opts['reorder'] ?? false;
     $hasDescription = $opts['has_description'] ?? false;
     $hasEnabled = $opts['has_enabled'] ?? false;
     $deleteNote = $opts['delete_note'] ?? '';
@@ -32,7 +33,9 @@ function lookup_crud_page(array $opts): void
                 if ($hasSort) {
                     $cols[] = 'sort_order';
                     $values[] = '?';
-                    $params[] = (int)($_POST['sort_order'] ?? 0);
+                    $params[] = $reorder
+                        ? (int)db_val($db, "SELECT COALESCE(MAX(sort_order), 0) FROM $table") + 1
+                        : (int)($_POST['sort_order'] ?? 0);
                 }
                 if ($hasEnabled) {
                     $cols[] = 'enabled';
@@ -49,7 +52,7 @@ function lookup_crud_page(array $opts): void
                     $set[] = 'description = ?';
                     $params[] = trim($_POST['description'] ?? '') ?: null;
                 }
-                if ($hasSort) {
+                if ($hasSort && !$reorder) {
                     $set[] = 'sort_order = ?';
                     $params[] = (int)($_POST['sort_order'] ?? 0);
                 }
@@ -63,8 +66,38 @@ function lookup_crud_page(array $opts): void
             } elseif ($action === 'delete') {
                 db_exec($db, "DELETE FROM $table WHERE id = ?", [(int)$_POST['id']]);
                 flash('ok', 'Deleted.');
+            } elseif ($action === 'reorder' && $reorder) {
+                $input = $_POST['ordered_ids'] ?? '';
+                $ids = is_string($input) ? json_decode($input, true) : null;
+                if (!is_array($ids) || !array_is_list($ids)
+                    || array_filter($ids, static fn($id) => !is_string($id) || !ctype_digit($id) || (int)$id < 1)) {
+                    flash('error', 'Could not reorder categories. Please try again.');
+                } else {
+                    $ids = array_map('intval', $ids);
+                    $db->beginTransaction();
+                    $existing = array_map(
+                        static fn(array $row): int => (int)$row['id'],
+                        db_all($db, "SELECT id FROM $table FOR UPDATE")
+                    );
+                    $sortedIds = $ids;
+                    sort($sortedIds);
+                    sort($existing);
+                    if ($sortedIds !== $existing || count($ids) !== count(array_unique($ids))) {
+                        $db->rollBack();
+                        flash('error', 'Categories changed. Please try reordering again.');
+                    } else {
+                        foreach ($ids as $position => $id) {
+                            db_exec($db, "UPDATE $table SET sort_order = ? WHERE id = ?", [$position + 1, $id]);
+                        }
+                        $db->commit();
+                        flash('ok', 'Category order saved.');
+                    }
+                }
             }
         } catch (PDOException $ex) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
             flash('error', str_contains($ex->getMessage(), 'Duplicate')
                 ? 'That name is already in use.'
                 : 'Database error: ' . $ex->getMessage());
@@ -75,7 +108,7 @@ function lookup_crud_page(array $opts): void
     $order = $hasSort ? 'sort_order, name' : 'name';
     $rows = db_all($db, "SELECT * FROM $table ORDER BY $order");
     $editId = ($_GET['edit'] ?? '') !== '' ? (int)$_GET['edit'] : null;
-    $columnCount = 2 + (int)$hasSort + (int)$hasDescription + (int)$hasEnabled;
+    $columnCount = 2 + (int)($hasSort && !$reorder) + (int)$reorder + (int)$hasDescription + (int)$hasEnabled;
 
     page_header($title, $opts['nav'] ?? '');
     ?>
@@ -88,7 +121,7 @@ function lookup_crud_page(array $opts): void
     <?php if ($hasDescription): ?>
       <div><label>Description</label><textarea name="description" maxlength="255" rows="2"></textarea></div>
     <?php endif; ?>
-    <?php if ($hasSort): ?>
+    <?php if ($hasSort && !$reorder): ?>
       <div><label>Sort order</label><input type="number" name="sort_order" value="0" style="max-width:6rem;"></div>
     <?php endif; ?>
     <?php if ($hasEnabled): ?>
@@ -98,11 +131,20 @@ function lookup_crud_page(array $opts): void
   </form>
 </div>
 
-<table class="grid mobile-card-table" style="max-width: <?= $hasDescription ? '52rem' : '36rem' ?>;">
-  <tr class="mobile-card-head"><th>Name</th><?php if ($hasDescription): ?><th>Description</th><?php endif; ?><?php if ($hasSort): ?><th>Sort</th><?php endif; ?><?php if ($hasEnabled): ?><th>Enabled</th><?php endif; ?><th></th></tr>
+<?php if ($reorder && $editId === null && count($rows) > 1): ?>
+  <p class="muted small">Drag a handle to reorder categories, or focus it and use the arrow keys.</p>
+  <form method="post" id="category-reorder-form">
+    <?= csrf_field() ?>
+    <input type="hidden" name="action" value="reorder">
+    <input type="hidden" name="ordered_ids">
+  </form>
+<?php endif; ?>
+<table class="grid mobile-card-table" style="max-width: <?= $hasDescription ? '52rem' : '36rem' ?>;"<?= $reorder && $editId === null && count($rows) > 1 ? ' data-category-order' : '' ?>>
+  <tr class="mobile-card-head"><?php if ($reorder): ?><th>Move</th><?php endif; ?><th>Name</th><?php if ($hasDescription): ?><th>Description</th><?php endif; ?><?php if ($hasSort && !$reorder): ?><th>Sort</th><?php endif; ?><?php if ($hasEnabled): ?><th>Enabled</th><?php endif; ?><th></th></tr>
   <?php foreach ($rows as $row): ?>
     <?php if ($editId === (int)$row['id']): ?>
       <tr>
+        <?php if ($reorder): ?><td></td><?php endif; ?>
         <td data-label="Name">
           <form method="post" id="lookup-edit-<?= (int)$row['id'] ?>">
             <?= csrf_field() ?>
@@ -114,7 +156,7 @@ function lookup_crud_page(array $opts): void
         <?php if ($hasDescription): ?>
           <td data-label="Description"><textarea form="lookup-edit-<?= (int)$row['id'] ?>" name="description" maxlength="255" rows="2" aria-label="Description"><?= e($row['description'] ?? '') ?></textarea></td>
         <?php endif; ?>
-        <?php if ($hasSort): ?>
+        <?php if ($hasSort && !$reorder): ?>
           <td data-label="Sort"><input form="lookup-edit-<?= (int)$row['id'] ?>" type="number" name="sort_order" value="<?= (int)$row['sort_order'] ?>" aria-label="Sort order" style="max-width:5rem;"></td>
         <?php endif; ?>
         <?php if ($hasEnabled): ?>
@@ -126,10 +168,17 @@ function lookup_crud_page(array $opts): void
         </td>
       </tr>
     <?php else: ?>
-      <tr>
+      <tr<?= $reorder ? ' class="category-order-row" data-category-id="' . (int)$row['id'] . '"' : '' ?>>
+        <?php if ($reorder): ?>
+          <td><?php if ($editId === null && count($rows) > 1): ?>
+            <button type="button" class="route-drag-handle btn-small btn-quiet"
+                    aria-label="Move <?= e($row['name']) ?>; drag or use arrow keys"
+                    title="Drag or use arrow keys to reorder">☰</button>
+          <?php endif; ?></td>
+        <?php endif; ?>
         <td data-label="Name"><?= e($row['name']) ?></td>
         <?php if ($hasDescription): ?><td data-label="Description"><?= e($row['description'] ?? '') ?></td><?php endif; ?>
-        <?php if ($hasSort): ?><td data-label="Sort"><?= (int)$row['sort_order'] ?></td><?php endif; ?>
+        <?php if ($hasSort && !$reorder): ?><td data-label="Sort"><?= (int)$row['sort_order'] ?></td><?php endif; ?>
         <?php if ($hasEnabled): ?><td data-label="Enabled"><?= $row['enabled'] ? 'Yes' : 'No' ?></td><?php endif; ?>
         <td class="actions">
           <a class="btn btn-small btn-quiet" href="<?= e(url($page, ['edit' => $row['id']])) ?>"><?= $hasDescription ? 'Edit' : 'Rename' ?></a>

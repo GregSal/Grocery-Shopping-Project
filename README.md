@@ -51,6 +51,8 @@ A PHP + MariaDB web app for household grocery management:
    Select column headings to sort; select one again to reverse it. Previously
    selected columns remain as secondary sorts, and filters retain the sort.
    Set "Keeps for" to a whole number of days, or leave it blank for no limit.
+   Manage categories by dragging their handles into order, or focus a handle
+   and use the up and down arrow keys. New categories are added at the end.
 5. **Recipes** — type an existing ingredient's name to find it when adding
    ingredients. Deleting a recipe retains the current filters and returns to a
    neighboring recipe.

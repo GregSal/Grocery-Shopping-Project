@@ -269,8 +269,8 @@ table.grid .placement-select-column { width: 3rem; }
 .route-drag-handle { touch-action: none; cursor: grab; margin-right: 0.35rem; }
 .route-drag-handle:active { cursor: grabbing; }
 .route-number { min-width: 1.25rem; display: inline-block; }
-.store-route-row.is-dragging { opacity: 0.55; }
-.store-route-row.is-drop-target { outline: 2px solid var(--amber); outline-offset: -2px; }
+.store-route-row.is-dragging, .category-order-row.is-dragging { opacity: 0.55; }
+.store-route-row.is-drop-target, .category-order-row.is-drop-target { outline: 2px solid var(--amber); outline-offset: -2px; }
 .tag-chip {
   display: inline-block;
   padding: 0.1rem 0.55rem;

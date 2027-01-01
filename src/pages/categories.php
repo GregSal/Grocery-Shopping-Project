@@ -9,5 +9,6 @@ lookup_crud_page([
     'nav'         => 'items',
     'title'       => 'Item categories',
     'has_sort'    => true,
+    'reorder'     => true,
     'delete_note' => 'Items keep existing but lose this category.',
 ]);

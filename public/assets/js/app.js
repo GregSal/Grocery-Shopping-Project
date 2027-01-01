@@ -655,11 +655,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
   });
 
-  // Store route: reorder sections with a Pointer Events drag handle.
-  var storeRoute = document.querySelectorAll('[data-store-route]')[0];
-  if (storeRoute) {
-    var routeRows = Array.from(storeRoute.querySelectorAll('.store-route-row'));
-    routeRows.forEach(function (row) {
+  function enableRowReordering(table, rowSelector, saveOrder, keyboard) {
+    Array.from(table.querySelectorAll(rowSelector)).forEach(function (row) {
       var handle = row.querySelector('.route-drag-handle');
       var drag = null;
 
@@ -671,32 +668,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
       function targetRouteRow(event) {
         var element = document.elementFromPoint(event.clientX, event.clientY);
-        var target = element && element.closest('.store-route-row');
-        return target && target !== row ? target : null;
-      }
-
-      function saveRouteOrder() {
-        var ids = Array.from(storeRoute.querySelectorAll('.store-route-row'))
-          .map(function (routeRow) { return routeRow.dataset.sectionId; });
-        var body = new URLSearchParams();
-        body.set('csrf', storeRoute.dataset.csrf);
-        body.set('action', 'reorder_sections');
-        body.set('section_ids', JSON.stringify(ids));
-
-        fetch(storeRoute.dataset.url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: body.toString()
-        }).then(function (response) {
-          if (!response.ok) { throw new Error('Could not save the section order.'); }
-          Array.from(storeRoute.querySelectorAll('.store-route-row')).forEach(function (routeRow, index) {
-            var number = routeRow.querySelector('.route-number');
-            if (number) { number.textContent = String(index + 1); }
-          });
-        }).catch(function (error) {
-          alert(error.message);
-          window.location.reload();
-        });
+        var target = element && element.closest(rowSelector);
+        return target && target !== row && table.contains(target) ? target : null;
       }
 
       handle.addEventListener('pointerdown', function (event) {
@@ -720,7 +693,7 @@ document.addEventListener('DOMContentLoaded', function () {
       });
       handle.addEventListener('pointerup', function (event) {
         if (!drag || drag.id !== event.pointerId) { return; }
-        var originalPosition = Array.from(storeRoute.querySelectorAll('.store-route-row')).indexOf(row);
+        var originalPosition = Array.from(table.querySelectorAll(rowSelector)).indexOf(row);
         var target = drag.active ? targetRouteRow(event) : null;
         var moved = false;
         if (target) {
@@ -730,15 +703,65 @@ document.addEventListener('DOMContentLoaded', function () {
           } else {
             target.after(row);
           }
-          var newPosition = Array.from(storeRoute.querySelectorAll('.store-route-row')).indexOf(row);
+          var newPosition = Array.from(table.querySelectorAll(rowSelector)).indexOf(row);
           moved = originalPosition !== newPosition;
         }
         clearRouteDrag();
-        if (moved) { saveRouteOrder(); }
+        if (moved) { saveOrder(); }
       });
       handle.addEventListener('pointercancel', clearRouteDrag);
       handle.addEventListener('lostpointercapture', clearRouteDrag);
+      if (keyboard) {
+        handle.addEventListener('keydown', function (event) {
+          if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') { return; }
+          event.preventDefault();
+          var rows = Array.from(table.querySelectorAll(rowSelector));
+          var index = rows.indexOf(row);
+          var target = rows[index + (event.key === 'ArrowUp' ? -1 : 1)];
+          if (!target) { return; }
+          if (event.key === 'ArrowUp') { target.before(row); } else { target.after(row); }
+          saveOrder();
+        });
+      }
     });
+  }
+
+  var storeRoute = document.querySelectorAll('[data-store-route]')[0];
+  if (storeRoute) {
+    enableRowReordering(storeRoute, '.store-route-row', function () {
+      var ids = Array.from(storeRoute.querySelectorAll('.store-route-row'))
+        .map(function (row) { return row.dataset.sectionId; });
+      var body = new URLSearchParams();
+      body.set('csrf', storeRoute.dataset.csrf);
+      body.set('action', 'reorder_sections');
+      body.set('section_ids', JSON.stringify(ids));
+      fetch(storeRoute.dataset.url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString()
+      }).then(function (response) {
+        if (!response.ok) { throw new Error('Could not save the section order.'); }
+        Array.from(storeRoute.querySelectorAll('.store-route-row')).forEach(function (row, index) {
+          var number = row.querySelector('.route-number');
+          if (number) { number.textContent = String(index + 1); }
+        });
+      }).catch(function (error) {
+        alert(error.message);
+        window.location.reload();
+      });
+    }, false);
+  }
+
+  var categoryOrder = document.querySelectorAll('[data-category-order]')[0];
+  if (categoryOrder) {
+    enableRowReordering(categoryOrder, '.category-order-row', function () {
+      var form = document.getElementById('category-reorder-form');
+      form.elements.ordered_ids.value = JSON.stringify(
+        Array.from(categoryOrder.querySelectorAll('.category-order-row'))
+          .map(function (row) { return row.dataset.categoryId; })
+      );
+      form.submit();
+    }, true);
   }
 
   // Shopping view: checkbox posts state change in the background.
