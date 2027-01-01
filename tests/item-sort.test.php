@@ -79,4 +79,12 @@ $editLink = $xpath->query('//tr[@data-item-row-id="1"]//a[@data-item-row-link]')
 parse_str((string)parse_url($editLink->getAttribute('href'), PHP_URL_QUERY), $editParams);
 check(($editParams['sort'] ?? '') === 'category:asc,item:desc', 'Edit link does not preserve the sort.');
 
+$xpath = render_items(['edit' => '1']);
+$controls = $xpath->query('//tr[@data-item-row-id="1"]/td/*[@form="item-edit-1" and (self::input or self::select)]');
+check($controls->length === 8, 'The edit row is missing controls.');
+foreach ($controls as $control) {
+    check($control->getAttribute('title') === $control->parentNode->getAttribute('data-label'),
+        'An edit control is missing its column heading tooltip.');
+}
+
 echo "Item sort tests passed.\n";

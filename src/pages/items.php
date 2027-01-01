@@ -239,22 +239,22 @@ page_header('Grocery items', 'items');
             <input type="hidden" name="action" value="update">
             <input type="hidden" name="id" value="<?= (int)$i['id'] ?>">
           </form>
-          <input form="item-edit-<?= (int)$i['id'] ?>" type="text" name="name" value="<?= e($i['name']) ?>" aria-label="Item name" required>
+          <input form="item-edit-<?= (int)$i['id'] ?>" type="text" name="name" value="<?= e($i['name']) ?>" aria-label="Item name" title="Item" required>
         </td>
         <td data-label="Category">
-          <select form="item-edit-<?= (int)$i['id'] ?>" name="category_id" aria-label="Category">
+          <select form="item-edit-<?= (int)$i['id'] ?>" name="category_id" aria-label="Category" title="Category">
             <option value="">—</option>
             <?php foreach ($categories as $c): ?>
               <option value="<?= $c['id'] ?>" <?= (int)$i['category_id'] === (int)$c['id'] ? 'selected' : '' ?>><?= e($c['name']) ?></option>
             <?php endforeach; ?>
           </select>
         </td>
-        <td data-label="Default quantity"><input form="item-edit-<?= (int)$i['id'] ?>" type="number" name="default_qty" min="0" max="9999999.999" step="0.001" value="<?= e($i['default_qty'] !== null ? (string)$i['default_qty'] : '') ?>" aria-label="Default quantity" style="max-width: 8rem;"></td>
-        <td data-label="Unit"><input form="item-edit-<?= (int)$i['id'] ?>" type="text" name="default_unit" maxlength="30" value="<?= e($i['default_unit'] ?? '') ?>" aria-label="Unit" style="max-width: 8rem;"></td>
-        <td data-label="Details"><input form="item-edit-<?= (int)$i['id'] ?>" type="text" name="details" maxlength="255" value="<?= e($i['details'] ?? '') ?>" aria-label="Details"></td>
-        <td data-label="Keeps for (days)"><input form="item-edit-<?= (int)$i['id'] ?>" type="number" name="keeps_for" min="0" max="2147483647" step="1" value="<?= e($i['keeps_for'] !== null ? (string)$i['keeps_for'] : '') ?>" aria-label="Keeps for (days)" style="max-width: 8rem;"></td>
-        <td data-label="Stocked"><input form="item-edit-<?= (int)$i['id'] ?>" type="checkbox" name="stocked" aria-label="Stocked" <?= $i['stocked'] ? 'checked' : '' ?>></td>
-        <td data-label="Active"><input form="item-edit-<?= (int)$i['id'] ?>" type="checkbox" name="active" aria-label="Active" <?= $i['active'] ? 'checked' : '' ?>></td>
+        <td data-label="Default quantity"><input form="item-edit-<?= (int)$i['id'] ?>" type="number" name="default_qty" min="0" max="9999999.999" step="0.001" value="<?= e($i['default_qty'] !== null ? (string)$i['default_qty'] : '') ?>" aria-label="Default quantity" title="Default quantity" style="max-width: 8rem;"></td>
+        <td data-label="Unit"><input form="item-edit-<?= (int)$i['id'] ?>" type="text" name="default_unit" maxlength="30" value="<?= e($i['default_unit'] ?? '') ?>" aria-label="Unit" title="Unit" style="max-width: 8rem;"></td>
+        <td data-label="Details"><input form="item-edit-<?= (int)$i['id'] ?>" type="text" name="details" maxlength="255" value="<?= e($i['details'] ?? '') ?>" aria-label="Details" title="Details"></td>
+        <td data-label="Keeps for (days)"><input form="item-edit-<?= (int)$i['id'] ?>" type="number" name="keeps_for" min="0" max="2147483647" step="1" value="<?= e($i['keeps_for'] !== null ? (string)$i['keeps_for'] : '') ?>" aria-label="Keeps for (days)" title="Keeps for (days)" style="max-width: 8rem;"></td>
+        <td data-label="Stocked"><input form="item-edit-<?= (int)$i['id'] ?>" type="checkbox" name="stocked" aria-label="Stocked" title="Stocked" <?= $i['stocked'] ? 'checked' : '' ?>></td>
+        <td data-label="Active"><input form="item-edit-<?= (int)$i['id'] ?>" type="checkbox" name="active" aria-label="Active" title="Active" <?= $i['active'] ? 'checked' : '' ?>></td>
         <td>
           <div class="item-actions">
             <button form="item-edit-<?= (int)$i['id'] ?>" type="submit" class="btn-small">Save</button>
