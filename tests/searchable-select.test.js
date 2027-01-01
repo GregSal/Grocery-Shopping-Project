@@ -35,7 +35,8 @@ function setup({ menu = false, choices, selected = '' }) {
       options: [{ value: '', textContent: '—' }, ...choices.map(([value, name]) => ({ value, textContent: name }))],
       classList: { add() {} },
       parentNode: parent,
-      hasAttribute: () => false,
+      hasAttribute: (name) => name === 'data-menu-slot' && menu,
+      appendChild(child) { this.options.push(child); },
       closest: () => menu ? form : null,
       form
     });
@@ -89,7 +90,7 @@ test('ingredient search selects an item by name and rejects incomplete text', ()
   assert.equal(field.input.validationMessage, '');
 });
 
-test('menu searches synchronize drafts and distinguish recipes from leftovers', () => {
+test('menu slots allow new recipe text and synchronize it with the other layout', () => {
   const [desktop, mobile] = setup({
     menu: true,
     choices: [['r1', 'Chicken curry'], ['l1', '↩ Chicken curry']],
@@ -97,7 +98,10 @@ test('menu searches synchronize drafts and distinguish recipes from leftovers', 
   });
   type(desktop.input, 'chick');
   assert.equal(mobile.input.value, 'chick');
-  assert.notEqual(mobile.input.validationMessage, '');
+  assert.equal(mobile.input.validationMessage, '');
+  assert.equal(desktop.select.value, 'n:chick');
+  assert.equal(mobile.select.value, 'n:chick');
+  type(desktop.input, 'chicken curry');
   assert.equal(desktop.select.value, 'r1');
   assert.equal(mobile.select.value, 'r1');
   type(mobile.input, '↩ Chicken curry');

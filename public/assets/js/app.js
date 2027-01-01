@@ -202,6 +202,17 @@ document.addEventListener('DOMContentLoaded', function () {
   }
 
   var searchableInputs = new WeakMap();
+  var editingSearchableInputs = new WeakSet();
+  function setSearchableValue(select, value, label) {
+    var option = Array.from(select.options).find(function (candidate) { return candidate.value === value; });
+    if (!option && value.indexOf('n:') === 0) {
+      option = document.createElement('option');
+      option.value = value;
+      option.textContent = label;
+      select.appendChild(option);
+    }
+    select.value = value;
+  }
   document.querySelectorAll('select[data-searchable-select]').forEach(function (select, index) {
     var input = document.createElement('input');
     var list = document.createElement('datalist');
@@ -211,7 +222,6 @@ document.addEventListener('DOMContentLoaded', function () {
       return names.filter(function (other) { return other.toLocaleLowerCase() === name.toLocaleLowerCase(); }).length > 1
         ? name + ' [' + options[i].value + ']' : name;
     });
-    var editingInput = false;
     list.id = 'searchable-select-options-' + index;
     options.forEach(function (option, i) {
       var suggestion = document.createElement('option');
@@ -220,7 +230,9 @@ document.addEventListener('DOMContentLoaded', function () {
     });
     input.type = 'text';
     input.className = 'searchable-select-input';
-    input.placeholder = 'Start typing…';
+    var isMenuSlot = select.hasAttribute('data-menu-slot');
+    input.placeholder = isMenuSlot ? 'Type or choose a recipe…' : 'Start typing…';
+    if (isMenuSlot) { input.maxLength = 100; }
     input.autocomplete = 'off';
     input.setAttribute('list', list.id);
     if (select.id) {
@@ -242,7 +254,7 @@ document.addEventListener('DOMContentLoaded', function () {
     searchableInputs.set(select, input);
 
     select.addEventListener('change', function () {
-      if (!editingInput) {
+      if (!editingSearchableInputs.has(input)) {
         input.value = selectedLabel();
         input.setCustomValidity('');
       }
@@ -250,16 +262,18 @@ document.addEventListener('DOMContentLoaded', function () {
     input.addEventListener('input', function () {
       var value = input.value.trim().toLocaleLowerCase();
       var match = labels.findIndex(function (label) { return label.toLocaleLowerCase() === value; });
-      var valid = value === '' || match !== -1;
+      var valid = value === '' || match !== -1 || (isMenuSlot && input.value.length <= 100);
       var message = valid ? '' : 'Choose an option from the list or clear the field.';
       input.setCustomValidity(message);
       if (valid) {
-        var selectedValue = match === -1 ? '' : options[match].value;
+        var selectedValue = match === -1
+          ? (isMenuSlot && value !== '' ? 'n:' + input.value.trim() : '')
+          : options[match].value;
         if (select.value !== selectedValue) {
-          select.value = selectedValue;
-          editingInput = true;
+          setSearchableValue(select, selectedValue, input.value.trim());
+          editingSearchableInputs.add(input);
           select.dispatchEvent(new Event('change', { bubbles: true }));
-          editingInput = false;
+          editingSearchableInputs.delete(input);
         }
       }
       var form = select.closest('form[data-menu-week]');
@@ -314,8 +328,19 @@ document.addEventListener('DOMContentLoaded', function () {
           if (otherForm === form) { return; }
           var other = otherForm.elements.namedItem(select.name);
           if (other && other.value !== select.value) {
-            other.value = select.value;
+            var input = searchableInputs.get(select);
+            var otherInput = searchableInputs.get(other);
+            setSearchableValue(other, select.value, input ? input.value.trim() : '');
+            if (input && otherInput) {
+              otherInput.value = input.value;
+              otherInput.setCustomValidity(input.validationMessage || '');
+              editingSearchableInputs.add(otherInput);
+            }
             other.dispatchEvent(new Event('change', { bubbles: true }));
+            if (otherInput) {
+              editingSearchableInputs.delete(otherInput);
+              otherInput.dispatchEvent(new Event('change', { bubbles: true }));
+            }
           }
         });
       });

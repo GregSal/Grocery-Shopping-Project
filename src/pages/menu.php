@@ -35,44 +35,86 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash('error', 'Select valid weeks to save.');
             redirect('menu');
         }
-        foreach ($weeks as $week) {
-            foreach ((array)($_POST['slot'][$week] ?? []) as $dow => $byMeal) {
-                foreach ((array)$byMeal as $mealTimeId => $value) {
-                    $dow = (int)$dow;
-                    $mealTimeId = (int)$mealTimeId;
-                    $recipeId = null;
-                    $leftoverId = null;
-                    if (preg_match('/^r(\d+)$/', (string)$value, $m)) {
-                        $recipeId = (int)$m[1];
-                    } elseif (preg_match('/^l(\d+)$/', (string)$value, $m)) {
-                        $leftoverId = (int)$m[1];
-                    }
+        try {
+            $db->beginTransaction();
+            foreach ($weeks as $week) {
+                foreach ((array)($_POST['slot'][$week] ?? []) as $dow => $byMeal) {
+                    foreach ((array)$byMeal as $mealTimeId => $value) {
+                        if (!is_string($value)) {
+                            throw new RuntimeException('A menu slot selection is invalid.');
+                        }
+                        $dow = (int)$dow;
+                        $mealTimeId = (int)$mealTimeId;
+                        $recipeId = null;
+                        $leftoverId = null;
+                        if (str_starts_with($value, 'n:')) {
+                            $recipeName = trim(substr($value, 2));
+                            if ($recipeName === '' || mb_strlen($recipeName, 'UTF-8') > 100) {
+                                throw new RuntimeException('Recipe names must be between 1 and 100 characters.');
+                            }
+                            if (db_val($db, 'SELECT id FROM meal_times WHERE id = ?', [$mealTimeId]) === null) {
+                                throw new RuntimeException('Choose a valid meal time for the new recipe.');
+                            }
+                            $existingRecipe = db_row($db, 'SELECT id, meal_time_id FROM recipes WHERE name = ?', [$recipeName]);
+                            if ($existingRecipe !== null) {
+                                if ((int)$existingRecipe['meal_time_id'] !== $mealTimeId) {
+                                    throw new RuntimeException('A recipe with that name already exists for a different meal time.');
+                                }
+                                $recipeId = (int)$existingRecipe['id'];
+                            } else {
+                                db_exec($db,
+                                    'INSERT INTO recipes (name, meal_time_id, active) VALUES (?, ?, 1)',
+                                    [$recipeName, $mealTimeId]);
+                                $recipeId = (int)$db->lastInsertId();
+                            }
+                            $value = 'r' . $recipeId;
+                        }
+                        if (preg_match('/^r(\d+)$/', $value, $m)) {
+                            $recipeId = (int)$m[1];
+                        } elseif (preg_match('/^l(\d+)$/', $value, $m)) {
+                            $leftoverId = (int)$m[1];
+                        }
 
-                    if ($recipeId !== null) {
-                        db_exec($db,
-                            'INSERT INTO menu_slots (week_no, day_of_week, meal_time_id, recipe_id)
-                             VALUES (?, ?, ?, ?)
-                             ON DUPLICATE KEY UPDATE recipe_id = VALUES(recipe_id)',
-                            [$week, $dow, $mealTimeId, $recipeId]);
-                    } else {
-                        db_exec($db,
-                            'DELETE FROM menu_slots WHERE week_no = ? AND day_of_week = ? AND meal_time_id = ?',
-                            [$week, $dow, $mealTimeId]);
-                    }
+                        if ($recipeId !== null) {
+                            db_exec($db,
+                                'INSERT INTO menu_slots (week_no, day_of_week, meal_time_id, recipe_id)
+                                 VALUES (?, ?, ?, ?)
+                                 ON DUPLICATE KEY UPDATE recipe_id = VALUES(recipe_id)',
+                                [$week, $dow, $mealTimeId, $recipeId]);
+                        } else {
+                            db_exec($db,
+                                'DELETE FROM menu_slots WHERE week_no = ? AND day_of_week = ? AND meal_time_id = ?',
+                                [$week, $dow, $mealTimeId]);
+                        }
 
-                    if ($leftoverId !== null) {
-                        db_exec($db,
-                            'INSERT INTO menu_leftovers (week_no, day_of_week, meal_time_id, source_recipe_id)
-                             VALUES (?, ?, ?, ?)
-                             ON DUPLICATE KEY UPDATE source_recipe_id = VALUES(source_recipe_id)',
-                            [$week, $dow, $mealTimeId, $leftoverId]);
-                    } else {
-                        db_exec($db,
-                            'DELETE FROM menu_leftovers WHERE week_no = ? AND day_of_week = ? AND meal_time_id = ?',
-                            [$week, $dow, $mealTimeId]);
+                        if ($leftoverId !== null) {
+                            db_exec($db,
+                                'INSERT INTO menu_leftovers (week_no, day_of_week, meal_time_id, source_recipe_id)
+                                 VALUES (?, ?, ?, ?)
+                                 ON DUPLICATE KEY UPDATE source_recipe_id = VALUES(source_recipe_id)',
+                                [$week, $dow, $mealTimeId, $leftoverId]);
+                        } else {
+                            db_exec($db,
+                                'DELETE FROM menu_leftovers WHERE week_no = ? AND day_of_week = ? AND meal_time_id = ?',
+                                [$week, $dow, $mealTimeId]);
+                        }
                     }
                 }
             }
+            $db->commit();
+        } catch (PDOException $ex) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            flash('error', str_contains($ex->getMessage(), 'Duplicate')
+                ? 'A recipe with that name already exists.' : 'Database error: ' . $ex->getMessage());
+            redirect('menu', ['week' => $weeks[0], 'weeks' => $weeks] + $reviewPostParams);
+        } catch (RuntimeException $ex) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            flash('error', $ex->getMessage());
+            redirect('menu', ['week' => $weeks[0], 'weeks' => $weeks] + $reviewPostParams);
         }
         flash('ok', 'Weeks ' . implode(', ', $weeks) . ' saved.');
         redirect('menu', ['week' => $weeks[0], 'weeks' => $weeks] + $reviewPostParams);
