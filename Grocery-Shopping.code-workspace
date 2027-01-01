@@ -41,7 +41,13 @@
 		"search.exclude": {
 			"**/*.accdb": true,
 			"**/*.mdb": true
-		}
+		},
+		"cSpell.words": [
+			"Loblaws",
+			"Nuttella",
+			"Shreddies",
+			"Strepsyls"
+		]
 	},
 	"extensions": {
 		"recommendations": [
