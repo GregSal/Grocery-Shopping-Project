@@ -23,6 +23,7 @@ $pages = [
     'account'       => ['account.php', true],
     'menu'          => ['menu.php', true],
     'list'          => ['list.php', true],
+    'preview'       => ['list.php', true],
     'shop'          => ['shop.php', true],
     'recipes'       => ['recipes.php', true],
     'recipe'        => ['recipe_edit.php', true],

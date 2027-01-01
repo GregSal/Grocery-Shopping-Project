@@ -4,6 +4,8 @@ declare(strict_types=1);
 require __DIR__ . '/../menu_lib.php';
 
 $db = account_db();
+$isPreviewPage = ($_GET['p'] ?? 'list') === 'preview';
+$pageId = $isPreviewPage ? 'preview' : 'list';
 $showAll = ($_GET['show_all'] ?? '') === '1';
 $showNeedIt = ($_GET['show_need_it'] ?? '1') === '1';
 $showHaveIt = ($_GET['show_have_it'] ?? '1') === '1';
@@ -50,7 +52,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flash('ok', $list === null
             ? 'New shopping list started.'
             : 'Current shopping list closed and a new list started.');
-        redirect('list', $listParams);
+        redirect($pageId, $pageId === 'list' ? $listParams : []);
     }
 
     if ($list !== null) {
@@ -68,7 +70,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $item = db_row($db, 'SELECT default_qty, default_unit FROM items WHERE id = ?', [$itemId]);
             if ($item === null) {
                 flash('error', 'Item not found.');
-                redirect('list', $listParams);
+                redirect($pageId, $pageId === 'list' ? $listParams : []);
             }
             $qtyText = format_default_qty(
                 $item['default_qty'] !== null ? (float)$item['default_qty'] : null,
@@ -77,7 +79,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $details = $_POST['details'] ?? '';
             if (!is_string($details) || mb_strlen($details, 'UTF-8') > 255) {
                 flash('error', 'Details must be 255 characters or fewer.');
-                redirect('list', $listParams);
+                redirect($pageId, $pageId === 'list' ? $listParams : []);
             }
             $details = trim($details);
             $existing = db_row($db,
@@ -107,7 +109,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $details = $_POST['details'] ?? '';
                 if (!is_string($details) || mb_strlen($details, 'UTF-8') > 255) {
                     flash('error', 'Details must be 255 characters or fewer.');
-                    redirect('list', $listParams);
+                    redirect($pageId, $pageId === 'list' ? $listParams : []);
                 }
                 $details = trim($details);
                 $itemId = db_val($db, 'SELECT id FROM items WHERE name = ?', [$name]);
@@ -211,7 +213,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash('ok', 'Shopping list closed.');
         }
     }
-    redirect('list', $listParams);
+    redirect($pageId, $pageId === 'list' ? $listParams : []);
 }
 
 $list = open_list($db);
@@ -371,19 +373,25 @@ $skipped = array_values(array_filter($listLines, fn($l) => $l['state'] === 'skip
 
 $itemNames = db_all($db, 'SELECT name FROM items WHERE active = 1 ORDER BY name');
 
-page_header('Shopping list', 'list');
+page_header($isPreviewPage ? 'List preview' : 'Shopping list', $pageId);
 
 if ($list === null): ?>
   <div class="card">
-    <p>No open shopping list.</p>
+    <?php if ($isPreviewPage): ?>
+      <p>No open shopping list. Start one from the List page.</p>
+      <a class="btn" href="<?= e(url('list')) ?>">Go to List</a>
+    <?php else: ?>
+      <p>No open shopping list.</p>
     <form method="post">
       <?= csrf_field() ?>
       <input type="hidden" name="action" value="new_list">
       <button type="submit">Start a new list</button>
     </form>
+    <?php endif; ?>
   </div>
 <?php else: ?>
 
+<?php if (!$isPreviewPage): ?>
 <div class="card">
   <h2>Suggestions</h2>
   <div class="form-row">
@@ -512,7 +520,9 @@ if ($list === null): ?>
     <div><button type="submit">Add</button></div>
   </form>
 </div>
+<?php endif; ?>
 
+<?php if ($isPreviewPage): ?>
 <div class="card">
   <h2>
     Review List
@@ -598,5 +608,10 @@ if ($list === null): ?>
     </form>
   </p>
 </div>
+<?php else: ?>
+<p class="actions">
+  <a class="btn" href="<?= e(url('preview')) ?>">Review list (<?= count($needed) ?> item<?= count($needed) === 1 ? '' : 's' ?>)</a>
+</p>
+<?php endif; ?>
 <?php endif;
 page_footer();

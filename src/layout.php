@@ -12,6 +12,7 @@ function page_header(string $title, string $active = ''): void
     $nav = [
         'menu'    => 'Menu',
         'list'    => 'List',
+        'preview' => 'Preview',
         'shop'    => 'Shop',
         'recipes' => 'Recipes',
         'items'   => 'Items',
