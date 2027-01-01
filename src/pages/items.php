@@ -2,7 +2,36 @@
 declare(strict_types=1);
 
 $db = $GLOBALS['template_editor_db'] ?? account_db();
-$filterParams = array_filter(['cat' => $_GET['cat'] ?? null, 'q' => $_GET['q'] ?? null],
+$sortColumns = [
+    'item' => 'i.name',
+    'category' => 'c.name',
+    'quantity' => 'i.default_qty',
+    'unit' => 'i.default_unit',
+    'details' => 'i.details',
+    'keeps_for' => 'i.keeps_for',
+    'stocked' => 'i.stocked',
+    'active' => 'i.active',
+];
+$sorts = [];
+$seenSorts = [];
+$requestedSort = $_GET['sort'] ?? null;
+if (is_string($requestedSort)) {
+    foreach (explode(',', $requestedSort) as $sortToken) {
+        $parts = explode(':', $sortToken, 2);
+        $column = $parts[0];
+        $direction = $parts[1] ?? ($_GET['direction'] ?? 'asc');
+        if (array_key_exists($column, $sortColumns) && is_string($direction)
+            && in_array(strtolower($direction), ['asc', 'desc'], true) && !isset($seenSorts[$column])) {
+            $seenSorts[$column] = true;
+            $sorts[] = ['column' => $column, 'direction' => strtolower($direction)];
+        }
+    }
+}
+$sortQuery = implode(',', array_map(
+    static fn(array $sort): string => $sort['column'] . ':' . $sort['direction'],
+    $sorts
+));
+$filterParams = array_filter(['cat' => $_GET['cat'] ?? null, 'q' => $_GET['q'] ?? null, 'sort' => $sortQuery],
     static fn($value) => $value !== null && $value !== '');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -81,14 +110,53 @@ $sql = 'SELECT i.*, c.name AS category_name
 $params = [];
 if ($filterCat !== null) { $sql .= ' AND i.category_id = ?'; $params[] = $filterCat; }
 if ($search !== '')      { $sql .= ' AND i.name LIKE ?';     $params[] = '%' . $search . '%'; }
-$sql .= ' ORDER BY c.sort_order IS NULL, c.sort_order, c.name, i.name';
+$orderClauses = [];
+foreach ($sorts as $sort) {
+    $orderClauses[] = $sortColumns[$sort['column']] . ' ' . strtoupper($sort['direction']);
+}
+if (!$sorts) {
+    $orderClauses = ['c.sort_order IS NULL', 'c.sort_order', 'c.name'];
+}
+$orderClauses[] = 'i.name ASC';
+$sql .= ' ORDER BY ' . implode(', ', $orderClauses);
 $items = db_all($db, $sql, $params);
+
+$sortHeader = static function (string $column, string $label) use ($filterParams, $sorts): string {
+    $nextSorts = $sorts;
+    $selectedSort = ['column' => $column, 'direction' => 'asc'];
+    foreach ($nextSorts as $index => $sort) {
+        if ($sort['column'] === $column) {
+            $selectedSort['direction'] = $sort['direction'] === 'asc' ? 'desc' : 'asc';
+            unset($nextSorts[$index]);
+            break;
+        }
+    }
+    array_unshift($nextSorts, $selectedSort);
+    $nextSortQuery = implode(',', array_map(
+        static fn(array $sort): string => $sort['column'] . ':' . $sort['direction'],
+        $nextSorts
+    ));
+    $query = array_merge($filterParams, ['sort' => $nextSortQuery]);
+    $indicator = '';
+    foreach ($sorts as $index => $sort) {
+        if ($sort['column'] === $column) {
+            $indicator = ' <span class="small muted">(' . ($index + 1) . '&nbsp;'
+                . ($sort['direction'] === 'desc' ? '&darr;' : '&uarr;') . ')</span>';
+            break;
+        }
+    }
+    return '<a href="' . e(url('items', $query)) . '">' . e($label) . $indicator . '</a>';
+};
+$sortAria = static fn(string $column): string => ($sorts[0]['column'] ?? '') === $column
+    ? (($sorts[0]['direction'] ?? 'asc') === 'asc' ? 'ascending' : 'descending')
+    : 'none';
 
 page_header('Grocery items', 'items');
 ?>
 <div class="card">
   <form method="get" class="form-row" data-autosubmit>
     <input type="hidden" name="p" value="items">
+    <input type="hidden" name="sort" value="<?= e($sortQuery) ?>">
     <div>
       <label for="cat">Category</label>
       <select name="cat" id="cat">
@@ -151,7 +219,17 @@ page_header('Grocery items', 'items');
 
 <div class="items-table">
 <table class="grid mobile-card-table items-mobile-table">
-  <tr class="mobile-card-head"><th>Item</th><th>Category</th><th>Default quantity</th><th>Unit</th><th>Details</th><th>Keeps for (days)</th><th>Stocked</th><th>Active</th><th></th></tr>
+  <tr class="mobile-sort-row">
+    <th aria-sort="<?= e($sortAria('item')) ?>"><?= $sortHeader('item', 'Item') ?></th>
+    <th aria-sort="<?= e($sortAria('category')) ?>"><?= $sortHeader('category', 'Category') ?></th>
+    <th aria-sort="<?= e($sortAria('quantity')) ?>"><?= $sortHeader('quantity', 'Default quantity') ?></th>
+    <th aria-sort="<?= e($sortAria('unit')) ?>"><?= $sortHeader('unit', 'Unit') ?></th>
+    <th aria-sort="<?= e($sortAria('details')) ?>"><?= $sortHeader('details', 'Details') ?></th>
+    <th aria-sort="<?= e($sortAria('keeps_for')) ?>"><?= $sortHeader('keeps_for', 'Keeps for (days)') ?></th>
+    <th aria-sort="<?= e($sortAria('stocked')) ?>"><?= $sortHeader('stocked', 'Stocked') ?></th>
+    <th aria-sort="<?= e($sortAria('active')) ?>"><?= $sortHeader('active', 'Active') ?></th>
+    <th></th>
+  </tr>
   <?php foreach ($items as $i): ?>
     <?php if ($editId === (int)$i['id']): ?>
       <tr data-item-row-id="<?= (int)$i['id'] ?>">
@@ -197,7 +275,7 @@ page_header('Grocery items', 'items');
         <td>
           <div class="item-actions">
             <a class="btn btn-small btn-quiet" data-item-row-link href="<?= e(url('items', ['edit' => $i['id']] + $filterParams)) ?>">Edit</a>
-            <form method="post" class="inline-form">
+            <form method="post" class="inline-form" data-item-row-delete>
               <?= csrf_field() ?>
               <input type="hidden" name="action" value="delete">
               <input type="hidden" name="id" value="<?= $i['id'] ?>">

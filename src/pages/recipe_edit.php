@@ -381,7 +381,7 @@ page_header('Recipe: ' . $recipe['name'], 'recipes');
     <div class="form-row">
       <div>
         <label for="pending-item-id">Existing item</label>
-        <select id="pending-item-id" name="pending_item_id" data-stage-item>
+        <select id="pending-item-id" name="pending_item_id" data-stage-item data-searchable-select>
           <option value="">— pick —</option>
           <?php foreach ($items as $item): ?>
             <?php $itemDefaultQty = format_default_qty(

@@ -6,6 +6,7 @@ A PHP + MariaDB web app for household grocery management:
    dinner / snacks, each can be turned off; individual meals can be skipped;
    dinners can supply later "leftover" lunches). On narrow screens, expand a day
    to edit its meals; Save week saves every day, including collapsed ones.
+   Type a meal name and choose a matching recipe or leftover from the list.
 2. **Shopping list builder** — the menu *suggests* groceries for a date range;
    you accept ("need it") or dismiss ("have it at home") each suggestion and
    add anything else manually. Menu ingredients and keep-in-stock staples
@@ -37,8 +38,11 @@ A PHP + MariaDB web app for household grocery management:
 4. **Items** — editing, saving, or cancelling returns to the item row while
    retaining the current category and search filters. If a saved item no longer
    matches the filters, the page returns to the former next item if still visible.
+   Select column headings to sort; select one again to reverse it. Previously
+   selected columns remain as secondary sorts, and filters retain the sort.
    Set "Keeps for" to a whole number of days, or leave it blank for no limit.
-5. **Recipes** — deleting a recipe retains the current filters and returns to a
+5. **Recipes** — type an existing ingredient's name to find it when adding
+   ingredients. Deleting a recipe retains the current filters and returns to a
    neighboring recipe.
 6. **Stores** — duplicate a store with a new name to copy its ordered route
    and item placements. The original and copy can then be edited independently.
@@ -47,7 +51,7 @@ Plain PHP (no framework, no Composer) + PDO/MariaDB + vanilla JS, so
 deployment is a file upload and a database import.
 On narrow screens, use the header's Menu button for navigation and logout.
 Items, recipes, ingredient editing, stores, and lookup pages use stacked rows
-on narrow screens; recipe and store-placement sorting remains available.
+on narrow screens; item, recipe, and store-placement sorting remains available.
 
 ## Accounts and databases
 

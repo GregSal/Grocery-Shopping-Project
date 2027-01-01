@@ -360,7 +360,7 @@ page_header('Menu planning', 'menu');
             ?>
             <td>
               <?php ob_start(); ?>
-              <select name="slot[<?= $dow ?>][<?= $mt['id'] ?>]" data-menu-slot
+              <select name="slot[<?= $dow ?>][<?= $mt['id'] ?>]" data-menu-slot data-searchable-select
                       aria-label="<?= e($dayName . ' ' . $mt['name']) ?>">
                 <option value="">—</option>
                 <optgroup label="Recipes">

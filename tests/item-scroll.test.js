@@ -32,22 +32,26 @@ function page(ids, store) {
     };
   }
   const links = rows.map(control);
-  const forms = rows.map(control);
+  const saveForms = rows.map(control);
+  const deleteForms = rows.map(control);
   const document = {
     addEventListener: (name, callback) => { if (name === 'DOMContentLoaded') { callback(); } },
     getElementById: () => null,
     querySelectorAll: (selector) => ({
       '[data-item-row-id]': rows,
       '[data-item-row-link]': links,
-      'form[data-item-row-save]': forms
+      'form[data-item-row-save]': saveForms,
+      'form[data-item-row-delete]': deleteForms
     }[selector] || [])
   };
   const window = {
     location: { pathname: '/grocery/', search: '?p=items' },
-    scrollBy: (x, y) => { scroll = { x, y }; }
+    scrollY: 450,
+    scrollBy: (x, y) => { scroll = { x, y }; },
+    scrollTo: (x, y) => { scroll = { method: 'to', x, y }; }
   };
   vm.runInNewContext(script, { document, window, sessionStorage: store, URLSearchParams, console });
-  return { links, forms, scroll: () => scroll };
+  return { links, forms: saveForms, deleteForms, scroll: () => scroll };
 }
 
 test('edit and cancel links restore the selected item after navigation', () => {
@@ -83,5 +87,25 @@ test('opening an edit link in a new tab does not save a position in the current 
   initial.links[0].click({ ctrlKey: true });
   initial.links[0].click({ metaKey: true });
   initial.links[0].click({ button: 1 });
+  assert.equal(store.getItem(key), null);
+});
+
+test('deleting an item restores the surrounding row after redirect', () => {
+  const store = storage();
+  page([1, 2, 3], store).deleteForms[1].submit();
+  assert.deepEqual(JSON.parse(store.getItem(key)), {
+    page: '/grocery/?p=items', item: '2', next: '3', offset: 150, scrollY: 450
+  });
+  assert.deepEqual(page([1, 3], store).scroll(), { x: 0, y: 0 });
+  assert.equal(store.getItem(key), null);
+});
+
+test('deleting the last item keeps the previous row or falls back to the scroll position', () => {
+  const store = storage();
+  page([1, 2], store).deleteForms[1].submit();
+  assert.deepEqual(page([1], store).scroll(), { x: 0, y: -50 });
+
+  page([1], store).deleteForms[0].submit();
+  assert.deepEqual(page([], store).scroll(), { method: 'to', x: 0, y: 450 });
   assert.equal(store.getItem(key), null);
 });

@@ -108,7 +108,7 @@ document.addEventListener('DOMContentLoaded', function () {
             } else {
               window.scrollBy(0, target.getBoundingClientRect().top - position.offset);
             }
-          } else if (storageKey === recipeScrollKey && Number.isFinite(position.scrollY)) {
+          } else if (Number.isFinite(position.scrollY)) {
             window.scrollTo(0, position.scrollY);
           }
         }
@@ -142,6 +142,11 @@ document.addEventListener('DOMContentLoaded', function () {
   document.querySelectorAll('form[data-item-row-save]').forEach(function (form) {
     form.addEventListener('submit', function () { rememberItem(form); });
   });
+  document.querySelectorAll('form[data-item-row-delete]').forEach(function (form) {
+    form.addEventListener('submit', function () {
+      rememberRow(form, '[data-item-row-id]', 'itemRowId', itemScrollKey, true);
+    });
+  });
   document.querySelectorAll('form[data-recipe-row-delete]').forEach(function (form) {
     form.addEventListener('submit', function () {
       rememberRow(form, '[data-recipe-row-id]', 'recipeRowId', recipeScrollKey, true);
@@ -170,6 +175,83 @@ document.addEventListener('DOMContentLoaded', function () {
         rememberStoreScroll();
       }
       form.submit();
+    });
+  });
+
+  var searchableInputs = new WeakMap();
+  document.querySelectorAll('select[data-searchable-select]').forEach(function (select, index) {
+    var input = document.createElement('input');
+    var list = document.createElement('datalist');
+    var options = Array.from(select.options).filter(function (option) { return option.value !== ''; });
+    var names = options.map(function (option) { return option.textContent.trim(); });
+    var labels = names.map(function (name, i) {
+      return names.filter(function (other) { return other.toLocaleLowerCase() === name.toLocaleLowerCase(); }).length > 1
+        ? name + ' [' + options[i].value + ']' : name;
+    });
+    var editingInput = false;
+    list.id = 'searchable-select-options-' + index;
+    options.forEach(function (option, i) {
+      var suggestion = document.createElement('option');
+      suggestion.value = labels[i];
+      list.appendChild(suggestion);
+    });
+    input.type = 'text';
+    input.className = 'searchable-select-input';
+    input.placeholder = 'Start typing…';
+    input.autocomplete = 'off';
+    input.setAttribute('list', list.id);
+    if (select.id) {
+      input.id = select.id;
+      select.id += '-select';
+    }
+    if (select.hasAttribute('aria-label')) {
+      input.setAttribute('aria-label', select.getAttribute('aria-label'));
+    }
+    function selectedLabel() {
+      var optionIndex = options.findIndex(function (option) { return option.value === select.value; });
+      return optionIndex === -1 ? '' : labels[optionIndex];
+    }
+    input.value = selectedLabel();
+    input.defaultValue = input.value;
+    select.parentNode.insertBefore(input, select.nextSibling);
+    select.parentNode.insertBefore(list, input.nextSibling);
+    select.classList.add('searchable-select-source');
+    searchableInputs.set(select, input);
+
+    select.addEventListener('change', function () {
+      if (!editingInput) {
+        input.value = selectedLabel();
+        input.setCustomValidity('');
+      }
+    });
+    input.addEventListener('input', function () {
+      var value = input.value.trim().toLocaleLowerCase();
+      var match = labels.findIndex(function (label) { return label.toLocaleLowerCase() === value; });
+      var valid = value === '' || match !== -1;
+      var message = valid ? '' : 'Choose an option from the list or clear the field.';
+      input.setCustomValidity(message);
+      if (valid) {
+        var selectedValue = match === -1 ? '' : options[match].value;
+        if (select.value !== selectedValue) {
+          select.value = selectedValue;
+          editingInput = true;
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+          editingInput = false;
+        }
+      }
+      var form = select.closest('form[data-menu-week]');
+      if (form) {
+        document.querySelectorAll('form[data-menu-week]').forEach(function (otherForm) {
+          if (otherForm === form) { return; }
+          var other = otherForm.elements.namedItem(select.name);
+          var otherInput = other && searchableInputs.get(other);
+          if (otherInput) {
+            otherInput.value = input.value;
+            otherInput.setCustomValidity(message);
+            otherInput.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+        });
+      }
     });
   });
 
@@ -322,6 +404,8 @@ document.addEventListener('DOMContentLoaded', function () {
     };
 
     stageButton.addEventListener('click', function () {
+      var stageSearch = searchableInputs.get(stageItem);
+      if (stageSearch && !stageSearch.reportValidity()) { return; }
       var selectedOption = stageItem.options[stageItem.selectedIndex];
       var itemId = stageItem.value;
       var newItemName = stageNewItem.value.trim();

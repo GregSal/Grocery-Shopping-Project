@@ -90,6 +90,7 @@ input[type=text], input[type=password], input[type=date], input[type=number], se
   background: #fff;
 }
 textarea { max-width: 36rem; min-height: 5rem; }
+.searchable-select-source { display: none !important; }
 .inline-form { display: inline; }
 .form-row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: end; }
 .form-row > div { flex: 0 1 auto; }
@@ -171,7 +172,7 @@ table.grid .placement-select-column { width: 3rem; }
 .week-tabs a.active { background: var(--green); color: #fff; }
 .menu-grid { overflow-x: auto; }
 .menu-grid table { min-width: 40rem; }
-.menu-grid select { max-width: 11rem; font-size: 0.85rem; }
+.menu-grid select, .menu-grid .searchable-select-input { max-width: 11rem; font-size: 0.85rem; }
 .menu-week-mobile { display: none; }
 .menu-cell-skip { opacity: 0.45; text-decoration: line-through; }
 
@@ -337,7 +338,7 @@ table.grid .placement-select-column { width: 3rem; }
   table.grid.mobile-card-table td.actions { display: flex; flex-wrap: wrap; white-space: normal; }
   .mobile-card-table .actions details { min-width: 0; max-width: 100%; }
   .mobile-card-table .item-actions { width: auto; flex-wrap: wrap; }
-  table.grid.items-mobile-table tr:not(.mobile-card-head):not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 0.6rem; }
+  table.grid.items-mobile-table tr:not(.mobile-card-head):not(.mobile-sort-row):not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 0.6rem; }
   table.grid.items-mobile-table tr:not(.mobile-card-head) td:first-child,
   table.grid.items-mobile-table tr:not(.mobile-card-head) td:last-child { grid-column: 1 / -1; }
   .mobile-card-table .route-drag-handle { min-width: 44px; min-height: 44px; }
@@ -374,7 +375,7 @@ table.grid .placement-select-column { width: 3rem; }
   .menu-day summary { padding: 0.75rem; font-weight: 600; cursor: pointer; }
   .menu-day-meals { padding: 0 0.75rem 0.75rem; }
   .menu-day-meals label { margin: 0.5rem 0 0; }
-  .menu-day-meals select { display: block; max-width: 100%; margin-top: 0.2rem; }
+  .menu-day-meals select, .menu-day-meals .searchable-select-input { display: block; max-width: 100%; margin-top: 0.2rem; }
   .shop-item {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
