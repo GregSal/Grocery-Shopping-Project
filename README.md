@@ -344,6 +344,7 @@ apache/            local Apache alias snippet
 2. **Load schemas** — import via phpMyAdmin (or mysql CLI if available):
    - auth DB ← `sql/auth_schema.sql`
    - template DB ← `sql/template_schema.sql` + `sql/template_seed.sql`
+   - Loading the template seed replaces all existing data in its template tables.
    - To ship your migrated data, export the local `grocery_template` with
      mysqldump and import that instead of schema+seed.
 3. **Upload files** — upload the project (everything except `config.local.php`,

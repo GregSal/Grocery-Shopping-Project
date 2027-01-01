@@ -1,8 +1,32 @@
 -- Full row snapshot of grocery_acct_dev; load after template_schema.sql.
+-- WARNING: Loading this seed replaces all existing template table data.
 SET NAMES utf8mb4;
 /*M!999999\- enable the sandbox mode */
 /*!40101 SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='NO_AUTO_VALUE_ON_ZERO' */;
 /*!40111 SET @OLD_SQL_NOTES=@@SQL_NOTES, SQL_NOTES=0 */;
+
+START TRANSACTION;
+
+DELETE FROM `shopping_list_items`;
+DELETE FROM `item_placements`;
+DELETE FROM `menu_leftovers`;
+DELETE FROM `menu_skips`;
+DELETE FROM `menu_slots`;
+DELETE FROM `recipe_cooks`;
+DELETE FROM `recipe_items`;
+DELETE FROM `recipe_tags`;
+DELETE FROM `recipes`;
+DELETE FROM `store_sections`;
+DELETE FROM `items`;
+DELETE FROM `categories`;
+DELETE FROM `meal_complexity`;
+DELETE FROM `meal_tags`;
+DELETE FROM `meal_times`;
+DELETE FROM `people`;
+DELETE FROM `seasons`;
+DELETE FROM `settings`;
+DELETE FROM `shopping_lists`;
+DELETE FROM `stores`;
 
 INSERT INTO `categories` VALUES
 (1,'Breakfast',8),
@@ -1385,6 +1409,8 @@ INSERT INTO `shopping_list_items` VALUES
 (279,4,314,NULL,NULL,NULL,'menu','suggested',NULL),
 (281,4,NULL,'never again',NULL,NULL,'manual','needed',NULL),
 (282,4,23,NULL,NULL,NULL,'stocked','needed',NULL);
+
+COMMIT;
 
 /*!40101 SET SQL_MODE=@OLD_SQL_MODE */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
